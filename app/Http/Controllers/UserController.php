@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Setor;
+use App\Models\Cliente;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -62,6 +63,7 @@ class UserController extends Controller
 
             // 3) Busca usuários
             $users = User::query()
+                ->whereHas('clientes', fn ($query) => $query->where('clientes.id', session('cliente_id')))
                 ->whereIn('id', $ids)
                 ->when($q !== '', function ($query) use ($q) {
                     $query->where(function ($qq) use ($q) {
@@ -113,7 +115,11 @@ class UserController extends Controller
         $q = trim((string) $request->get('q', ''));
 
         $users = User::query()
-            ->with('setor:id,nome,sigla')
+            ->with([
+                'setor:id,nome,sigla',
+                'clientes' => fn ($query) => $query->where('clientes.id', session('cliente_id')),
+            ])
+            ->whereHas('clientes', fn ($query) => $query->where('clientes.id', session('cliente_id')))
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($qq) use ($q) {
                     $qq->where('name', 'like', "%{$q}%")
@@ -130,17 +136,20 @@ class UserController extends Controller
     public function create()
     {
         $this->forbidCidadao();
+        abort_unless(Auth::user()?->isAdmin() || Auth::user()?->isMaster(), 403);
 
+        $clientes = $this->clientesDisponiveis();
         $setores = Setor::orderBy('nome')->get(['id','nome','sigla']);
-        return view('users.create', compact('setores'));
+        return view('users.create', compact('clientes', 'setores'));
     }
 
     public function store(Request $request)
     {
         $this->forbidCidadao();
+        abort_unless(Auth::user()?->isAdmin() || Auth::user()?->isMaster(), 403);
 
         $auth = Auth::user();
-        $canSetTipo = $auth && in_array($auth->VTipoUser, ['A','S'], true); // quem administra pode escolher tipo
+        $canSetTipo = $auth?->isAdmin() || $auth?->isMaster();
 
         $rules = [
             'name'                  => ['required','string','max:255'],
@@ -150,15 +159,19 @@ class UserController extends Controller
             'photo'                 => ['nullable','image','mimes:jpg,jpeg,png,webp','max:5120'],
 
             // novos campos
-            'birth_date'            => ['nullable','date'],
+            'data_nascimento'       => ['nullable','date'],
             'cpf'                   => ['nullable','string','max:14'], // máscara opcional; normalizo para dígitos
             'cargo'                 => ['nullable','string','max:100'],
+            'clientes'              => ['required','array','min:1'],
+            'clientes.*'            => ['integer','distinct','exists:clientes,id'],
+            'permissao'             => ['required', Rule::in(['admin','usuario'])],
         ];
         if ($canSetTipo) {
             $rules['VTipoUser'] = ['required','in:A,S,C'];
         }
 
         $data = $request->validate($rules);
+        $this->validarClientesPermitidos($data['clientes']);
 
         // normalizações
         $data['setor_id'] = $data['setor_id'] ?? null;
@@ -179,7 +192,14 @@ class UserController extends Controller
             $data['photo'] = $request->file('photo')->store('users', 'public');
         }
 
-        User::create($data);
+        $clienteIds = $data['clientes'];
+        $permissao = $data['permissao'];
+        unset($data['clientes'], $data['permissao']);
+
+        $user = User::create($data);
+        $user->clientes()->sync(collect($clienteIds)->mapWithKeys(
+            fn ($clienteId) => [$clienteId => ['permissao' => $permissao]]
+        )->all());
 
         return redirect()->route('users.index')->with('success', 'Usuário criado com sucesso.');
     }
@@ -187,17 +207,23 @@ class UserController extends Controller
     public function edit(User $user)
     {
         $this->forbidCidadao();
+        $this->ensureUserBelongsToCurrentCliente($user);
 
+        abort_unless(Auth::user()?->isAdmin() || Auth::user()?->isMaster() || Auth::id() === $user->id, 403);
+        $clientes = $this->clientesDisponiveis();
         $setores = Setor::orderBy('nome')->get(['id','nome','sigla']);
-        return view('users.create', compact('user','setores'));
+        $user->load('clientes');
+        return view('users.create', compact('user','clientes','setores'));
     }
 
     public function update(Request $request, User $user)
     {
         $this->forbidCidadao();
+        $this->ensureUserBelongsToCurrentCliente($user);
+        abort_unless(Auth::user()?->isAdmin() || Auth::user()?->isMaster() || Auth::id() === $user->id, 403);
 
         $auth = Auth::user();
-        $canSetTipo = $auth && in_array($auth->VTipoUser, ['A','S'], true);
+        $canSetTipo = $auth?->isAdmin() || $auth?->isMaster();
 
         $rules = [
             'name'      => ['required','string','max:255'],
@@ -207,15 +233,22 @@ class UserController extends Controller
             'photo'     => ['nullable','image','mimes:jpg,jpeg,png,webp','max:5120'],
 
             // novos campos
-            'birth_date'=> ['nullable','date'],
+            'data_nascimento'=> ['nullable','date'],
             'cpf'       => ['nullable','string','max:14'],
             'cargo'     => ['nullable','string','max:100'],
+            'clientes'  => ['required','array','min:1'],
+            'clientes.*'=> ['integer','distinct','exists:clientes,id'],
+            'permissao' => ['required', Rule::in(['admin','usuario'])],
         ];
         if ($canSetTipo) {
             $rules['VTipoUser'] = ['required','in:A,S,C'];
         }
 
         $data = $request->validate($rules);
+        $this->validarClientesPermitidos($data['clientes']);
+        $clienteIds = $data['clientes'];
+        $permissao = $data['permissao'];
+        unset($data['clientes'], $data['permissao']);
 
         $data['setor_id'] = $data['setor_id'] ?? null;
 
@@ -244,16 +277,26 @@ class UserController extends Controller
 
         $user->update($data);
 
+        $vinculos = collect($clienteIds)->mapWithKeys(
+            fn ($clienteId) => [$clienteId => ['permissao' => $permissao]]
+        )->all();
+        if ($auth->isMaster()) {
+            $user->clientes()->sync($vinculos);
+        } else {
+            $user->clientes()->syncWithoutDetaching($vinculos);
+        }
+
         return redirect()->route('users.index')->with('success', 'Usuário atualizado com sucesso.');
     }
 
     public function destroy(User $user)
     {
         $this->forbidCidadao();
+        $this->ensureUserBelongsToCurrentCliente($user);
 
-        // Somente administradores podem excluir usuários
+        // Somente administradores podem remover a liberação no município atual.
         $auth = Auth::user();
-        if (!$auth || $auth->VTipoUser !== 'A') {
+        if (!$auth || !$auth->isAdmin()) {
             return back()->with('error', 'Apenas administradores podem excluir usuários.');
         }
 
@@ -262,11 +305,43 @@ class UserController extends Controller
             return back()->with('error', 'Você não pode excluir sua própria conta.');
         }
 
-        if (!empty($user->photo) && Storage::disk('public')->exists($user->photo)) {
-            Storage::disk('public')->delete($user->photo);
+        $user->clientes()->detach(session('cliente_id'));
+        return back()->with('success', 'Acesso do usuário removido deste município.');
+    }
+
+    public function updatePermissao(Request $request, User $user)
+    {
+        abort_unless(Auth::user()?->isAdmin(), 403, 'Apenas administradores podem alterar permissões.');
+        $this->ensureUserBelongsToCurrentCliente($user);
+
+        $data = $request->validate(['permissao' => ['required', Rule::in(['admin', 'usuario'])]]);
+        $user->clientes()->updateExistingPivot(session('cliente_id'), $data);
+
+        return back()->with('success', 'Permissão atualizada com sucesso.');
+    }
+
+    private function ensureUserBelongsToCurrentCliente(User $user): void
+    {
+        abort_unless(
+            $user->clientes()->where('clientes.id', session('cliente_id'))->exists(),
+            404
+        );
+    }
+
+    private function clientesDisponiveis()
+    {
+        if (Auth::user()?->isMaster()) {
+            return Cliente::where('status', 'ativo')->orderBy('nome')->get();
         }
 
-        $user->delete();
-        return back()->with('success', 'Usuário removido com sucesso.');
+        return Cliente::whereKey(session('cliente_id'))->where('status', 'ativo')->get();
+    }
+
+    private function validarClientesPermitidos(array $clienteIds): void
+    {
+        $permitidos = $this->clientesDisponiveis()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $solicitados = array_map('intval', $clienteIds);
+
+        abort_unless(empty(array_diff($solicitados, $permitidos)), 403, 'Município não autorizado.');
     }
 }

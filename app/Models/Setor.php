@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToCliente;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Setor extends Model
 {
-    use HasFactory;
+    use HasFactory, BelongsToCliente;
     protected $table = 'setores';
 
     /**
@@ -18,6 +19,7 @@ class Setor extends Model
         'sigla',
         'descricao',
         'ativo',
+        'cliente_id',
     ];
 
     /**

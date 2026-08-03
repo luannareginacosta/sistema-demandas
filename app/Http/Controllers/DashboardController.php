@@ -7,20 +7,16 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
-    /** Usa conexão dinâmica se existir; senão, a default. */
+    /** Todos os municípios usam a conexão principal compartilhada. */
     protected function conn()
     {
-        try {
-            DB::connection('municipio_dinamico')->getPdo();
-            return DB::connection('municipio_dinamico');
-        } catch (\Throwable $e) {
-            return DB::connection();
-        }
+        return DB::connection();
     }
 
     /** Aplica filtro de período (YYYY-MM-DD) em d.data_inicio. */
     protected function applyPeriodFilter($q, $ini, $fim)
     {
+        $q->where('d.cliente_id', session('cliente_id'));
         if ($ini) $q->whereDate('d.data_inicio', '>=', $ini);
         if ($fim) $q->whereDate('d.data_inicio', '<=', $fim);
         return $q;

@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Response;
+use Illuminate\Support\Facades\Http;
 
 
 class DemandaController extends Controller
@@ -721,6 +722,8 @@ public function edit(Demanda $demanda)
             'descricao'      => 'nullable|string',
             'obs'            => 'nullable|string',
             'endereco'       => 'nullable|string|max:255',
+            'latitude'       => 'nullable|numeric|between:-90,90',
+            'longitude'      => 'nullable|numeric|between:-180,180',
             'categoria_id'   => 'nullable|integer|exists:categorias,id',
             'secretaria_id'  => 'nullable|integer|exists:secretarias,id',
             'setor_id'       => 'nullable|integer|exists:setores,id',
@@ -792,6 +795,10 @@ public function edit(Demanda $demanda)
         $data['protocolo'] = $this->gerarProtocoloNumerico();
         $data['status']    = 'pendente';
         $data['user_id']   = $user->id;
+        if (isset($data['latitude'], $data['longitude'])) {
+            $data['geocode_status'] = 'localizado';
+            $data['geocoded_at'] = now();
+        }
 
         DB::transaction(function () use ($data, $user, $request, $itensChecklist, $feitosChecklist, &$demanda) {
             // Persiste
@@ -847,6 +854,8 @@ public function edit(Demanda $demanda)
             'descricao'      => 'nullable|string',
             'obs'            => 'nullable|string',
             'endereco'       => 'nullable|string|max:255',
+            'latitude'       => 'nullable|numeric|between:-90,90',
+            'longitude'      => 'nullable|numeric|between:-180,180',
             'categoria_id'   => 'nullable|integer|exists:categorias,id',
             'secretaria_id'  => 'nullable|integer|exists:secretarias,id',
             'setor_id'       => 'nullable|integer|exists:setores,id',
@@ -915,6 +924,16 @@ public function edit(Demanda $demanda)
                         ->withInput();
                 }
             }
+        }
+
+        if (isset($data['latitude'], $data['longitude'])) {
+            $data['geocode_status'] = 'localizado';
+            $data['geocoded_at'] = now();
+        } elseif (($data['endereco'] ?? null) !== $demanda->endereco) {
+            $data['latitude'] = null;
+            $data['longitude'] = null;
+            $data['geocoded_at'] = null;
+            $data['geocode_status'] = null;
         }
 
         DB::transaction(function () use ($data, $demanda, $user, $request, $itensChecklist, $feitosChecklist, $antes) {
@@ -1267,6 +1286,233 @@ public function calendar(Request $request)
 {
     // View simples; os eventos vêm por AJAX em calendarEvents()
     return view('calendar.index');
+}
+
+public function mapa()
+{
+    abort_if(auth()->user()?->VTipoUser === 'C', 403, 'Mapa restrito a servidores e administradores.');
+
+    $demandas = Demanda::query()
+        ->with('setor:id,nome')
+        ->whereNotNull('latitude')
+        ->whereNotNull('longitude')
+        ->get(['id','titulo','protocolo','status','endereco','latitude','longitude','setor_id'])
+        ->map(fn (Demanda $demanda) => [
+            'id' => $demanda->id,
+            'titulo' => $demanda->titulo,
+            'protocolo' => $demanda->protocolo,
+            'status' => $demanda->status,
+            'endereco' => $demanda->endereco,
+            'latitude' => $demanda->latitude,
+            'longitude' => $demanda->longitude,
+            'setor' => $demanda->setor?->nome,
+            'url' => route('demanda.show', $demanda),
+        ]);
+
+    $pendentes = Demanda::whereNotNull('endereco')
+        ->where('endereco', '!=', '')
+        ->whereNull('latitude')
+        ->whereNull('geocode_status')
+        ->count();
+
+    return view('demanda.mapa', [
+        'demandas' => $demandas,
+        'pendentes' => $pendentes,
+        'status' => $demandas->pluck('status')->filter()->unique()->sort()->values(),
+        'setores' => $demandas->pluck('setor')->filter()->unique()->sort()->values(),
+        'googleConfigurado' => filled(config('services.google_maps.key')),
+    ]);
+}
+
+public function geocodificar(Demanda $demanda)
+{
+    abort_unless(auth()->user()?->isAdmin() || auth()->user()?->isMaster(), 403);
+
+    if (!$this->geocodificarDemanda($demanda)) {
+        return back()->with('error', 'Não foi possível localizar o endereço dessa demanda.');
+    }
+
+    return back()->with('success', 'Endereço localizado com sucesso.');
+}
+
+public function localizarEndereco(Request $request)
+{
+    $data = $request->validate([
+        'endereco' => ['nullable', 'string', 'max:255', 'required_without_all:latitude,longitude'],
+        'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
+        'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
+    ]);
+
+    $apiKey = config('services.google_maps.key');
+    if (!$apiKey) {
+        return response()->json(['message' => 'Google Maps não configurado.'], 503);
+    }
+
+    $params = ['key' => $apiKey, 'region' => 'br', 'language' => 'pt-BR'];
+    if (isset($data['latitude'], $data['longitude'])) {
+        $params['latlng'] = $data['latitude'].','.$data['longitude'];
+    } else {
+        $params['address'] = collect([$data['endereco'], session('cliente_nome'), 'Ceará', 'Brasil'])
+            ->filter()->unique()->implode(', ');
+    }
+
+    try {
+        $response = Http::timeout(20)->get('https://maps.googleapis.com/maps/api/geocode/json', $params);
+        $result = $response->successful() && $response->json('status') === 'OK'
+            ? $response->json('results.0')
+            : null;
+        $location = $result['geometry']['location'] ?? null;
+
+        if (!isset($location['lat'], $location['lng'])) {
+            return response()->json(['message' => 'Localização não encontrada.'], 404);
+        }
+
+        return response()->json([
+            'endereco' => $result['formatted_address'] ?? ($data['endereco'] ?? null),
+            'latitude' => (float) $location['lat'],
+            'longitude' => (float) $location['lng'],
+        ]);
+    } catch (\Throwable $e) {
+        report($e);
+        return response()->json(['message' => 'Falha ao consultar o serviço de mapas.'], 502);
+    }
+}
+
+public function sugerirEnderecos(Request $request)
+{
+    $data = $request->validate(['busca' => ['required', 'string', 'min:3', 'max:180']]);
+    $apiKey = config('services.google_maps.key');
+    if (!$apiKey) {
+        return response()->json(['message' => 'Google Maps não configurado.'], 503);
+    }
+
+    try {
+        $response = Http::timeout(15)->get('https://maps.googleapis.com/maps/api/place/autocomplete/json', [
+            'input' => $data['busca'],
+            'key' => $apiKey,
+            'language' => 'pt-BR',
+            'components' => 'country:br',
+            'types' => 'geocode',
+        ]);
+
+        if (!$response->successful() || !in_array($response->json('status'), ['OK', 'ZERO_RESULTS'], true)) {
+            return response()->json([
+                'message' => 'Não foi possível consultar as sugestões.',
+                'status' => $response->json('status'),
+            ], 502);
+        }
+
+        return response()->json([
+            'sugestoes' => collect($response->json('predictions', []))->take(8)->map(fn ($item) => [
+                'place_id' => $item['place_id'],
+                'descricao' => $item['description'],
+            ])->values(),
+        ]);
+    } catch (\Throwable $e) {
+        report($e);
+        return response()->json(['message' => 'Falha ao consultar sugestões de endereço.'], 502);
+    }
+}
+
+public function detalharLocal(Request $request)
+{
+    $data = $request->validate(['place_id' => ['required', 'string', 'max:255']]);
+    $apiKey = config('services.google_maps.key');
+    if (!$apiKey) {
+        return response()->json(['message' => 'Google Maps não configurado.'], 503);
+    }
+
+    try {
+        $response = Http::timeout(15)->get('https://maps.googleapis.com/maps/api/place/details/json', [
+            'place_id' => $data['place_id'],
+            'fields' => 'formatted_address,geometry',
+            'key' => $apiKey,
+            'language' => 'pt-BR',
+        ]);
+        $result = $response->successful() && $response->json('status') === 'OK'
+            ? $response->json('result')
+            : null;
+        $location = $result['geometry']['location'] ?? null;
+
+        if (!isset($location['lat'], $location['lng'])) {
+            return response()->json(['message' => 'A opção selecionada não possui coordenadas.'], 404);
+        }
+
+        return response()->json([
+            'endereco' => $result['formatted_address'] ?? null,
+            'latitude' => (float) $location['lat'],
+            'longitude' => (float) $location['lng'],
+        ]);
+    } catch (\Throwable $e) {
+        report($e);
+        return response()->json(['message' => 'Falha ao carregar a localização selecionada.'], 502);
+    }
+}
+
+public function geocodificarPendentes()
+{
+    abort_unless(auth()->user()?->isAdmin() || auth()->user()?->isMaster(), 403);
+
+    if (!config('services.google_maps.key')) {
+        return back()->with('error', 'Configure GOOGLE_MAPS_KEY antes de localizar os endereços.');
+    }
+
+    $demandas = Demanda::whereNotNull('endereco')
+        ->where('endereco', '!=', '')
+        ->whereNull('latitude')
+        ->whereNull('geocode_status')
+        ->orderBy('id')
+        ->limit(10)
+        ->get();
+
+    $localizadas = 0;
+    foreach ($demandas as $demanda) {
+        $localizadas += $this->geocodificarDemanda($demanda) ? 1 : 0;
+    }
+
+    return back()->with('success', "{$localizadas} de {$demandas->count()} endereço(s) localizado(s).");
+}
+
+private function geocodificarDemanda(Demanda $demanda): bool
+{
+    $apiKey = config('services.google_maps.key');
+    if (!$apiKey || blank($demanda->endereco)) {
+        return false;
+    }
+
+    $endereco = collect([$demanda->endereco, session('cliente_nome'), 'Ceará', 'Brasil'])
+        ->filter()
+        ->unique()
+        ->implode(', ');
+
+    try {
+        $response = Http::timeout(20)->get('https://maps.googleapis.com/maps/api/geocode/json', [
+            'address' => $endereco,
+            'key' => $apiKey,
+            'region' => 'br',
+            'language' => 'pt-BR',
+        ]);
+
+        $location = $response->successful() && $response->json('status') === 'OK'
+            ? $response->json('results.0.geometry.location')
+            : null;
+
+        if (!isset($location['lat'], $location['lng'])) {
+            $demanda->update(['geocode_status' => 'nao_encontrado', 'geocoded_at' => now()]);
+            return false;
+        }
+
+        $demanda->update([
+            'latitude' => $location['lat'],
+            'longitude' => $location['lng'],
+            'geocode_status' => 'localizado',
+            'geocoded_at' => now(),
+        ]);
+        return true;
+    } catch (\Throwable $e) {
+        report($e);
+        return false;
+    }
 }
 
 public function calendarEvents(Request $request)

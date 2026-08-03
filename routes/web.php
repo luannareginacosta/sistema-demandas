@@ -10,6 +10,7 @@ use App\Http\Controllers\DemandaController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MunicipioController;
 use App\Http\Controllers\NotificationsController;
+use App\Http\Controllers\PrimeiroAcessoController;
 use App\Http\Controllers\SecretariaController;
 use App\Http\Controllers\SetorController;
 use App\Http\Controllers\SolicitanteController;
@@ -24,15 +25,17 @@ Route::post('login', [AuthController::class, 'login'])->name('login.store');
 Route::get('register', [AuthController::class, 'showRegisterForm'])->name('register.create');
 Route::post('register', [AuthController::class, 'register'])->name('register.store');
 
-Route::get('/search', [HomeController::class, 'search'])->name('search');
-Route::post('/logout', function () {
-    Auth::logout();
-    request()->session()->invalidate();
-    request()->session()->regenerateToken();
-    return redirect()->route('login');
-})->name('logout');
+Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
-Route::middleware(['auth', 'conexao.municipio'])->group(function () {
+Route::middleware('auth')->group(function () {
+    Route::get('/escolher-municipio', [AuthController::class, 'showEscolherMunicipio'])->name('municipio.escolher');
+    Route::post('/selecionar-municipio/{cliente}', [AuthController::class, 'selecionarMunicipio'])->name('municipio.selecionar');
+    Route::middleware('master')->prefix('implantacao')->name('primeiro-acesso.')->group(function () {
+        Route::get('/', [PrimeiroAcessoController::class, 'create'])->name('create');
+        Route::post('/', [PrimeiroAcessoController::class, 'store'])->name('store');
+    });
+
+Route::middleware('cliente.selecionado')->group(function () {
     
 Route::prefix('municipios')->name('municipios.')->group(function () {
     Route::get('/', [MunicipioController::class, 'index'])->name('index');
@@ -61,10 +64,12 @@ Route::get('/support', function () {
     return view('pages.support');
 })->name('support');
     Route::get('/', [HomeController::class, 'index'])->name('home');
+    Route::get('/search', [HomeController::class, 'search'])->name('search');
 
     // Users
     Route::resource('users', UserController::class)->except(['show']);
     Route::get('users/logados', [UserController::class, 'logados'])->name('users.logados');
+    Route::patch('users/{user}/permissao', [UserController::class, 'updatePermissao'])->name('users.permissao');
 
   Route::resource('setor', SetorController::class);
 
@@ -75,6 +80,18 @@ Route::get('/support', function () {
         Route::resource('solicitante', SolicitanteController::class);
 
 Route::resource('demanda', DemandaController::class)->middleware('auth');
+Route::get('/demandas/mapa', [DemandaController::class, 'mapa'])->name('demanda.mapa');
+Route::post('/demandas/geocodificar', [DemandaController::class, 'geocodificarPendentes'])->name('demanda.geocodificar-pendentes');
+Route::post('/demandas/{demanda}/geocodificar', [DemandaController::class, 'geocodificar'])->name('demanda.geocodificar');
+Route::post('/demandas/localizar-endereco', [DemandaController::class, 'localizarEndereco'])
+    ->middleware('throttle:20,1')
+    ->name('demanda.localizar-endereco');
+Route::post('/demandas/sugerir-enderecos', [DemandaController::class, 'sugerirEnderecos'])
+    ->middleware('throttle:60,1')
+    ->name('demanda.sugerir-enderecos');
+Route::post('/demandas/detalhar-local', [DemandaController::class, 'detalharLocal'])
+    ->middleware('throttle:30,1')
+    ->name('demanda.detalhar-local');
  
     // Workflow
 Route::post('/demanda/{demanda}/iniciar', [DemandaController::class, 'iniciar'])->name('demanda.iniciar');
@@ -130,4 +147,5 @@ Route::get('/demandas/os/{demanda}', [DemandaController::class, 'os'])->name('de
 Route::post('/demandas/{demanda}/duplicar', [DemandaController::class, 'duplicar'])
     ->name('demanda.duplicar');
 
+});
 });

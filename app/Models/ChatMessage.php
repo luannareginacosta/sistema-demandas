@@ -2,10 +2,14 @@
 // app/Models/ChatMessage.php
 namespace App\Models;
 
+use App\Traits\BelongsToCliente;
+
 use Illuminate\Database\Eloquent\Model;
 
 class ChatMessage extends Model
 {
+    use BelongsToCliente;
+
     protected $table = 'chat_messages';
 
     // agora inclui o destinatario_id
@@ -13,6 +17,7 @@ class ChatMessage extends Model
         'user_id',          // remetente
         'destinatario_id',  // destinatário
         'body',
+        'cliente_id',
     ];
 
     // Relacionamentos

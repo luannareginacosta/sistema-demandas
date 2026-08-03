@@ -24,6 +24,7 @@ class ChatController extends Controller
     // Usuários (com filtro)
     // --------------------------
     $usersQuery = User::select('id', 'name', 'email', 'photo')
+        ->whereHas('clientes', fn ($query) => $query->where('clientes.id', session('cliente_id')))
         ->when($q !== '', function ($qq) use ($q) {
             $qq->where(function ($w) use ($q) {
                 $w->where('name',  'like', "%{$q}%")
@@ -147,6 +148,14 @@ public function store(Request $request)
         'body' => 'required|string|max:4000',
         'to'   => 'required|integer|exists:users,id',
     ]);
+
+    abort_unless(
+        User::whereKey($data['to'])
+            ->whereHas('clientes', fn ($query) => $query->where('clientes.id', session('cliente_id')))
+            ->exists(),
+        422,
+        'Destinatário não pertence ao município selecionado.'
+    );
 
     return DB::transaction(function () use ($data) {
 

@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToCliente;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Support\Carbon;
 
 class Demanda extends Model
 {
-    use HasFactory;
+    use HasFactory, BelongsToCliente;
 
     protected $table = 'demandas';
 
@@ -29,6 +30,11 @@ class Demanda extends Model
         'vtipo',
         'secretaria_id',
         'obs',
+        'cliente_id',
+        'latitude',
+        'longitude',
+        'geocoded_at',
+        'geocode_status',
 
 
     ];
@@ -36,6 +42,9 @@ class Demanda extends Model
     protected $casts = [
         'data_inicio' => 'date',
         'data_fim'    => 'date',
+        'latitude'    => 'float',
+        'longitude'   => 'float',
+        'geocoded_at' => 'datetime',
     ];
 
     // helpers

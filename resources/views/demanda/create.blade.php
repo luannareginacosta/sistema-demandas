@@ -1,4 +1,8 @@
 @extends('layouts.template')
+@push('head')
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>#mapa-localizacao-demanda{height:390px;border-radius:10px}.leaflet-container{font-family:inherit}.location-status{min-height:22px}.address-search-wrap{position:relative}.address-suggestions{position:absolute;z-index:1100;top:100%;left:0;right:0;background:#fff;border:1px solid #dee2e6;border-top:0;border-radius:0 0 10px 10px;box-shadow:0 10px 25px rgba(15,23,42,.14);max-height:280px;overflow-y:auto}.address-suggestion{display:block;width:100%;border:0;border-bottom:1px solid #f1f5f9;background:#fff;padding:11px 14px;text-align:left;font-size:14px}.address-suggestion:hover,.address-suggestion:focus{background:#eff6ff;color:#1d4ed8}.coordinate-field{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}</style>
+@endpush
 @section('content')
 @php
     use Illuminate\Support\Carbon;
@@ -237,11 +241,33 @@
         </div>
 
         {{-- ENDEREÇO --}}
-        <div class="col-lg-6 mb-3">
+        <div class="col-lg-8 mb-3 address-search-wrap">
           <label class="form-label">Endereço</label>
-          <input type="text" class="form-control" name="endereco"
+          <div class="input-group">
+          <input type="text" class="form-control" id="endereco" name="endereco"
                  value="{{ old('endereco', $demanda->endereco ?? '') }}"
                  placeholder="Rua, nº, bairro, cidade...">
+          <button class="btn btn-outline-primary" type="button" id="buscar-endereco"><i class="ri-search-line me-1"></i>Localizar</button>
+          </div>
+          <div id="sugestoes-endereco" class="address-suggestions d-none"></div>
+          <small class="text-secondary">Digite pelo menos 3 caracteres e selecione uma das opções.</small>
+        </div>
+        <div class="col-lg-2 mb-3">
+          <label class="form-label">Latitude</label>
+          <input type="number" step="any" class="form-control coordinate-field" id="latitude" name="latitude" value="{{ old('latitude', $demanda->latitude ?? '') }}" placeholder="-5.0000000">
+        </div>
+        <div class="col-lg-2 mb-3">
+          <label class="form-label">Longitude</label>
+          <input type="number" step="any" class="form-control coordinate-field" id="longitude" name="longitude" value="{{ old('longitude', $demanda->longitude ?? '') }}" placeholder="-39.0000000">
+        </div>
+
+        <div class="col-12 mb-4">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div><label class="form-label mb-0 fw-semibold">Localização no mapa</label><small class="text-secondary d-block">Pesquise o endereço ou clique no mapa. Arraste o marcador para ajustar.</small></div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="usar-minha-localizacao"><i class="ri-focus-3-line me-1"></i>Minha localização</button>
+          </div>
+          <div id="mapa-localizacao-demanda"></div>
+          <div id="location-status" class="location-status small text-secondary mt-2"></div>
         </div>
 
         {{-- DATAS / QTD. DIAS (somente servidor) --}}
@@ -423,5 +449,135 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 @endunless
+
+@push('scripts')
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const endereco = document.getElementById('endereco');
+    const latitude = document.getElementById('latitude');
+    const longitude = document.getElementById('longitude');
+    const status = document.getElementById('location-status');
+    const sugestoes = document.getElementById('sugestoes-endereco');
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    let autocompleteTimer = null;
+    let autocompleteRequest = null;
+    const initialLat = Number(latitude.value) || -5.743;
+    const initialLng = Number(longitude.value) || -39.627;
+    const hasInitial = Boolean(latitude.value && longitude.value);
+    const map = L.map('mapa-localizacao-demanda').setView([initialLat, initialLng], hasInitial ? 17 : 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'© OpenStreetMap'}).addTo(map);
+    let marker = null;
+
+    function setStatus(message, type = 'secondary') {
+        status.className = `location-status small text-${type} mt-2`;
+        status.textContent = message;
+    }
+    function setMarker(lat, lng, zoom = true) {
+        latitude.value = Number(lat).toFixed(7);
+        longitude.value = Number(lng).toFixed(7);
+        if (!marker) {
+            marker = L.marker([lat,lng],{draggable:true}).addTo(map);
+            marker.on('dragend', event => selecionarPonto(event.target.getLatLng(), true));
+        } else marker.setLatLng([lat,lng]);
+        if (zoom) map.setView([lat,lng],17);
+    }
+    async function consultar(payload) {
+        setStatus('Consultando localização...', 'primary');
+        const response = await fetch(@json(route('demanda.localizar-endereco')), {
+            method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrf}, body:JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Localização não encontrada.');
+        return data;
+    }
+    async function selecionarPonto(point, reverse = true) {
+        setMarker(point.lat, point.lng, false);
+        if (!reverse) return;
+        try {
+            const data = await consultar({latitude:point.lat,longitude:point.lng});
+            endereco.value = data.endereco || endereco.value;
+            setMarker(data.latitude,data.longitude,false);
+            setStatus('Localização selecionada com sucesso.', 'success');
+        } catch (error) { setStatus(error.message, 'danger'); }
+    }
+    map.on('click', event => selecionarPonto(event.latlng, true));
+    if (hasInitial) { setMarker(initialLat,initialLng,false); setStatus('Localização já cadastrada.', 'success'); }
+
+    function fecharSugestoes() { sugestoes.classList.add('d-none'); sugestoes.innerHTML = ''; }
+    async function carregarSugestoes(busca) {
+        autocompleteRequest?.abort();
+        autocompleteRequest = new AbortController();
+        try {
+            const response = await fetch(@json(route('demanda.sugerir-enderecos')), {
+                method:'POST', signal:autocompleteRequest.signal,
+                headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrf},
+                body:JSON.stringify({busca})
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Não foi possível pesquisar.');
+            sugestoes.innerHTML = '';
+            (data.sugestoes || []).forEach(item => {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'address-suggestion'; button.textContent = item.descricao;
+                button.onclick = () => selecionarSugestao(item.place_id);
+                sugestoes.appendChild(button);
+            });
+            sugestoes.classList.toggle('d-none', !data.sugestoes?.length);
+            if (!data.sugestoes?.length) setStatus('Nenhuma opção encontrada para essa busca.', 'warning');
+        } catch (error) {
+            if (error.name !== 'AbortError') setStatus(error.message, 'danger');
+        }
+    }
+    async function selecionarSugestao(placeId) {
+        fecharSugestoes(); setStatus('Carregando endereço selecionado...', 'primary');
+        try {
+            const response = await fetch(@json(route('demanda.detalhar-local')), {
+                method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':csrf}, body:JSON.stringify({place_id:placeId})
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Não foi possível carregar a opção.');
+            endereco.value = data.endereco || endereco.value;
+            setMarker(data.latitude,data.longitude);
+            setStatus('Endereço selecionado e coordenadas preenchidas.', 'success');
+        } catch (error) { setStatus(error.message, 'danger'); }
+    }
+    endereco.addEventListener('input', () => {
+        clearTimeout(autocompleteTimer);
+        const busca = endereco.value.trim();
+        if (busca.length < 3) { fecharSugestoes(); return; }
+        autocompleteTimer = setTimeout(() => carregarSugestoes(busca), 350);
+    });
+    endereco.addEventListener('focus', () => { if (sugestoes.children.length) sugestoes.classList.remove('d-none'); });
+    document.addEventListener('click', event => { if (!event.target.closest('.address-search-wrap')) fecharSugestoes(); });
+
+    function atualizarPorCoordenadas() {
+        const lat = Number(latitude.value), lng = Number(longitude.value);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) setMarker(lat,lng);
+    }
+    latitude.addEventListener('change', atualizarPorCoordenadas);
+    longitude.addEventListener('change', atualizarPorCoordenadas);
+
+    document.getElementById('buscar-endereco').onclick = async () => {
+        if (!endereco.value.trim()) { setStatus('Digite um endereço para pesquisar.', 'danger'); return; }
+        try {
+            const data = await consultar({endereco:endereco.value});
+            endereco.value = data.endereco;
+            setMarker(data.latitude,data.longitude);
+            setStatus('Endereço localizado. Ajuste o marcador se necessário.', 'success');
+        } catch (error) { setStatus(error.message, 'danger'); }
+    };
+    document.getElementById('usar-minha-localizacao').onclick = () => {
+        if (!navigator.geolocation) { setStatus('Geolocalização não disponível neste navegador.', 'danger'); return; }
+        setStatus('Obtendo sua localização...', 'primary');
+        navigator.geolocation.getCurrentPosition(
+            position => selecionarPonto({lat:position.coords.latitude,lng:position.coords.longitude}, true),
+            () => setStatus('Não foi possível obter sua localização.', 'danger'),
+            {enableHighAccuracy:true,timeout:12000}
+        );
+    };
+});
+</script>
+@endpush
 
 @endsection

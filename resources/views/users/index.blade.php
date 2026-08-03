@@ -136,6 +136,17 @@
 
                                 <td class="text-end">
                                     <div class="d-flex justify-content-end" style="gap:12px;">
+                                        @if(auth()->user()?->isAdmin())
+                                            <form action="{{ route('users.permissao', $u) }}" method="POST" class="d-inline-flex">
+                                                @csrf
+                                                @method('PATCH')
+                                                <select name="permissao" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Permissão no município">
+                                                    @php($permissao = $u->clientes->first()?->pivot?->permissao ?? 'usuario')
+                                                    <option value="usuario" @selected($permissao === 'usuario')>Usuário</option>
+                                                    <option value="admin" @selected($permissao === 'admin')>Administrador</option>
+                                                </select>
+                                            </form>
+                                        @endif
                                         <a href="{{ route('users.edit', $u) }}" class="bg-transparent p-0 border-0" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Editar">
                                             <i class="material-symbols-outlined fs-16 fw-normal text-primary">edit</i>
                                         </a>

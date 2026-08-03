@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Acesso;
+use App\Models\Cliente;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
@@ -23,76 +22,56 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $request->validate([
-            'codigo_municipio' => 'required|string',
-            'email'            => 'required|email',
-            'password'         => 'required',
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
         ]);
 
-        $acesso = Acesso::where('codigo_login', $request->codigo_municipio)->first();
-
-        if (!$acesso) {
-            return back()->withErrors(['codigo_municipio' => 'Município não encontrado.']);
-        }
-        if ($acesso->status !== 'A') {
-            return back()->withErrors(['codigo_municipio' => 'Município bloqueado ou inativo.']);
-        }
-
-        // 1) Configura conexão dinâmica
-        config([
-            'database.connections.municipio_dinamico.database' => $acesso->nome_banco,
-            'database.connections.municipio_dinamico.username' => $acesso->db_user,
-            'database.connections.municipio_dinamico.password' => $acesso->db_pass,
-        ]);
-        DB::purge('municipio_dinamico');
-        DB::reconnect('municipio_dinamico');
-
-        // 2) Torna essa conexão a default p/ Eloquent/Auth funcionarem no banco do município
-        config(['database.default' => 'municipio_dinamico']);
-
-        // 3) Busca usuário e valida senha
-        $user = DB::connection('municipio_dinamico')
-            ->table('users')
-            ->where('email', $request->email)
-            ->first();
-
-        if ($user && Hash::check($request->password, $user->password)) {
-            // 4) Loga pelo ID (agora usando a default = municipio_dinamico)
-            Auth::loginUsingId($user->id);
-
-            // 5) Busca setor do usuário e guarda na sessão
-            $setor = null;
-            if (!empty($user->setor_id)) {
-                $setor = DB::connection('municipio_dinamico')
-                    ->table('setores')
-                    ->select('id','nome','sigla')
-                    ->where('id', $user->setor_id)
-                    ->first();
-            }
-
-            session([
-                // dados da conexão
-                'municipio_banco' => $acesso->nome_banco,
-                'municipio_user'  => $acesso->db_user,
-                'municipio_pass'  => $acesso->db_pass,
-                // dados do setor do usuário
-                'user_setor_id'   => $setor->id   ?? null,
-                'user_setor_nome' => $setor->nome ?? null,
-                'user_setor_sigla'=> $setor->sigla?? null,
+        if (!Auth::attempt($credentials, $request->boolean('remember'))) {
+            return back()->withInput($request->only('email'))->withErrors([
+                'email' => 'E-mail ou senha incorretos.',
             ]);
-
-            return redirect()->route('home')->with('success', 'Seja bem-vindo!');
         }
 
-        return redirect('/login')->withErrors([
-            'email' => 'As credenciais estão incorretas para este município.',
-        ]);
+        $request->session()->regenerate();
+        $request->session()->forget(['cliente_id', 'cliente_nome', 'cliente_logo', 'cliente_permissao']);
+        $clientes = $request->user()->clientes()->where('status', 'ativo')->get();
+
+        if ($clientes->isEmpty()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            return back()->withErrors(['email' => 'Usuário sem município liberado.']);
+        }
+
+        return redirect()->route('municipio.escolher');
     }
 
-    public function logout()
+    public function showEscolherMunicipio()
+    {
+        $clientes = request()->user()->clientes()->where('status', 'ativo')->orderBy('nome')->get();
+        abort_if($clientes->isEmpty(), 403, 'Usuário sem município liberado.');
+
+        return view('auth.escolher', compact('clientes'));
+    }
+
+    public function selecionarMunicipio(Request $request, Cliente $cliente)
+    {
+        $cliente = $request->user()->clientes()
+            ->whereKey($cliente->id)
+            ->where('status', 'ativo')
+            ->firstOrFail();
+
+        $this->guardarClienteNaSessao($request, $cliente);
+        return redirect()->route('home')->with('success', "Acessando: {$cliente->nome}");
+    }
+
+    public function logout(Request $request)
     {
         Auth::logout();
-        return redirect('/login');
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        return redirect()->route('login');
     }
 
    public function register(Request $request)
@@ -101,20 +80,35 @@ class AuthController extends Controller
         'name'     => 'required|string|max:255',
         'email'    => 'required|string|email|max:255|unique:users',
         'password' => 'required|string|min:6|confirmed',
-        'VTipoUser'=> 'nullable|in:S,C',
     ]);
-
-    // força cidadão se vier de ?cit=1 (ou confie no hidden do form)
-    $tipo = $request->input('VTipoUser', $request->boolean('cit') ? 'C' : 'S');
 
     $user = User::create([
         'name'       => $request->name,
         'email'      => $request->email,
         'password'   => Hash::make($request->password),
-        'VTipoUser'  => $tipo,
+        'VTipoUser'  => 'C',
     ]);
 
-    Auth::login($user);
-    return redirect()->route('login')->with('success', 'Conta criada com sucesso. Seja bem-vindo!');
+    $clientes = Cliente::where('status', 'ativo')->get();
+    if ($clientes->count() !== 1) {
+        $user->delete();
+        return back()->withInput()->withErrors([
+            'email' => 'O cadastro público exige a identificação do município. Solicite seu acesso ao administrador.',
+        ]);
+    }
+
+    $user->clientes()->attach($clientes->first()->id, ['permissao' => 'usuario']);
+
+    return redirect()->route('login')->with('success', 'Conta criada com sucesso.');
 }
+
+    private function guardarClienteNaSessao(Request $request, Cliente $cliente): void
+    {
+        $request->session()->put([
+            'cliente_id' => $cliente->id,
+            'cliente_nome' => $cliente->nome,
+            'cliente_logo' => $cliente->logo,
+            'cliente_permissao' => $cliente->pivot->permissao,
+        ]);
+    }
 }

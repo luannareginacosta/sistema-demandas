@@ -63,21 +63,21 @@ return [
             ]) : [],
         ],
 
-    'acesso' => [
+        'acesso' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST', '193.203.175.99'),
-            'port' => env('DB_PORT', '3306'),
-            'database' => 'u786404641_acesso',
-            'username' => 'u786404641_acesso',
-            'password' => 'Luanna@00',
+            'host' => env('DB_ACESSO_HOST', '127.0.0.1'),
+            'port' => env('DB_ACESSO_PORT', '3306'),
+            'database' => env('DB_ACESSO_DATABASE'),
+            'username' => env('DB_ACESSO_USERNAME'),
+            'password' => env('DB_ACESSO_PASSWORD'),
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
         ],
 
         'municipio_dinamico' => [
             'driver' => 'mysql',
-            'host' => '193.203.175.99',
-            'port' => '3306',
+            'host' => env('DB_MUNICIPIO_HOST', '127.0.0.1'),
+            'port' => env('DB_MUNICIPIO_PORT', '3306'),
             'database' => '',  // preenchido dinamicamente
             'username' => '',
             'password' => '',

@@ -33,15 +33,6 @@
         <div class="alert alert-danger py-2">{{ $errors->first() }}</div>
       @endif
 
-      {{-- Código do Município --}}
-      <div class="mb-3">
-        <label class="form-label">Código do Município</label>
-        <input type="text" class="form-control @error('codigo_municipio') is-invalid @enderror"
-          id="codigo_municipio" name="codigo_municipio"
-          value="{{ old('codigo_municipio') }}" placeholder="Ex: ICO123" required>
-        @error('codigo_municipio') <small class="text-danger">{{ $message }}</small> @enderror
-      </div>
-
       {{-- Email --}}
       <div class="mb-3">
         <label class="form-label">E-mail</label>

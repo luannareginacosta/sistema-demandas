@@ -39,4 +39,7 @@ return [
     'timeout'         => env('CE_API_TIMEOUT', 45),
     'connect_timeout' => env('CE_API_CONNECT_TIMEOUT', 15),
 ],
+    'google_maps' => [
+        'key' => env('GOOGLE_MAPS_KEY'),
+    ],
 ];

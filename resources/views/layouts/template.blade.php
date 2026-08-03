@@ -132,6 +132,13 @@
         </a>
     </li>
 
+    <li class="menu-item {{ Route::is('demanda.mapa') ? 'active' : '' }}">
+        <a href="{{ route('demanda.mapa') }}" class="menu-link">
+            <span class="material-symbols-outlined menu-icon">map</span>
+            <span class="title">Mapa das demandas</span>
+        </a>
+    </li>
+
     {{-- Seção: Demandas --}}
     <li class="menu-title small text-uppercase">
         <span class="menu-title-text">Demandas</span>
@@ -249,6 +256,15 @@
     <li class="menu-title small text-uppercase">
         <span class="menu-title-text">Configurações</span>
     </li>
+
+    @if($user?->isMaster())
+      <li class="menu-item {{ Route::is('primeiro-acesso.*') ? 'active' : '' }}">
+          <a href="{{ route('primeiro-acesso.create') }}" class="menu-link">
+              <span class="material-symbols-outlined menu-icon">add_business</span>
+              <span class="title">Implantar município</span>
+          </a>
+      </li>
+    @endif
 
     {{-- Usuários — apenas ADMIN --}}
     @if($isAdmin)
@@ -564,10 +580,17 @@ document.addEventListener('DOMContentLoaded', () => {
                   </div>
                   <div class="flex-grow-1 ms-10">
                     <h3 class="fw-medium fs-17 mb-0">{{ Auth::user()->name }}</h3>
+                    <small class="text-secondary">{{ session('cliente_nome') }}</small>
                   </div>
                 </div>
 
                 <ul class="admin-link mb-0 list-unstyled">
+                  <li>
+                    <a class="dropdown-item admin-item-link d-flex align-items-center text-body" href="{{ route('municipio.escolher') }}">
+                      <i class="material-symbols-outlined">location_city</i>
+                      <span class="ms-2">Trocar município</span>
+                    </a>
+                  </li>
                   <li>
                     <a class="dropdown-item admin-item-link d-flex align-items-center text-body" href="{{ route('users.edit', auth()->id()) }}">
                       <i class="material-symbols-outlined">person</i>
