@@ -1,35 +1,47 @@
+{{-- Escolher o municipio (mesmo modelo da tela "Qual base voce deseja acessar?" do SGF) --}}
 @extends('layouts.auththeme')
 
 @section('content')
-<div class="container-fluid min-vh-100 d-flex justify-content-center align-items-center bg-light p-3">
-    <div class="card bg-white shadow-sm border-0 rounded-4 p-4" style="max-width:480px;width:100%;">
-        <div class="text-center mb-4">
-            <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width:58px;height:58px;">
-                <i class="ri-government-line fs-3"></i>
-            </div>
-            <h4 class="fw-semibold mb-2">Escolha o município</h4>
-            <p class="text-secondary mb-0">Selecione a unidade que deseja acessar.</p>
-        </div>
+    <main class="base-picker">
+        <div class="base-picker__shell">
+            @include('auth._seletor-topo')
 
-        <div class="d-grid gap-3">
-            @foreach ($clientes as $cliente)
-                <form method="POST" action="{{ route('municipio.selecionar', $cliente) }}">
-                    @csrf
-                    <button type="submit" class="btn btn-outline-primary w-100 py-3 px-4 d-flex justify-content-between align-items-center rounded-3">
-                        <span class="d-flex align-items-center gap-3 text-start">
-                            <i class="ri-building-2-line fs-4"></i>
-                            <span><strong class="d-block">{{ $cliente->nome }}</strong><small class="text-secondary">{{ ucfirst($cliente->pivot->permissao) }}</small></span>
-                        </span>
-                        <i class="ri-arrow-right-s-line fs-4"></i>
-                    </button>
-                </form>
-            @endforeach
-        </div>
+            <section class="base-picker__content">
+                <div class="base-picker__intro">
+                    <span class="eyebrow">Ambiente de trabalho</span>
+                    <h1>Qual base você deseja acessar?</h1>
+                    <p>Selecione um município para continuar. Você poderá trocar de base novamente pelo menu do sistema.</p>
+                </div>
 
-        <form method="POST" action="{{ route('logout') }}" class="text-center mt-4">
-            @csrf
-            <button class="btn btn-link text-danger text-decoration-none" type="submit"><i class="ri-logout-box-r-line me-1"></i> Sair</button>
-        </form>
-    </div>
-</div>
+                <div class="base-grid">
+                    @foreach($clientes as $cliente)
+                        <form method="POST" action="{{ route('municipio.selecionar', $cliente) }}" class="base-card-form">
+                            @csrf
+                            <button type="submit" class="base-card">
+                                <span class="base-card__icon">
+                                    @if($cliente->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($cliente->logo))
+                                        <img src="{{ asset('storage/' . $cliente->logo) }}" alt="">
+                                    @else
+                                        <i class="ri-government-line"></i>
+                                    @endif
+                                </span>
+                                <span class="base-card__body">
+                                    <small>Município · {{ ucfirst($cliente->pivot->permissao ?? 'usuário') }}</small>
+                                    <strong>{{ $cliente->nome }}</strong>
+                                </span>
+                                <span class="base-card__arrow"><i class="ri-arrow-right-line"></i></span>
+                            </button>
+                        </form>
+                    @endforeach
+                </div>
+
+                <footer class="base-picker__footer">
+                    <span><i class="ri-shield-check-line"></i> Acesso seguro</span>
+                    <span>{{ $clientes->count() }} {{ $clientes->count() === 1 ? 'base disponível' : 'bases disponíveis' }}</span>
+                </footer>
+            </section>
+        </div>
+    </main>
+
+    @include('auth._seletor-estilo')
 @endsection

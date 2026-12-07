@@ -13,7 +13,7 @@
         <link rel="stylesheet" href="assets/css/jsvectormap.min.css">
 		<link rel="stylesheet" href="assets/css/style.css">
 		
-		<link rel="icon" type="image/png" href="assets/images/favicon.png">
+		@include('partials.favicon')
         
 		<title>Login</title>
     </head>
