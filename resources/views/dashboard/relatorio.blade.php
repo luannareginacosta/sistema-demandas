@@ -9,8 +9,8 @@
     $data   = fn($d) => $d ? Carbon::parse($d)->format('d/m/Y') : '—';
 
     // Logo: a da base ativa; senão a do município; senão a do SGDemandas
-    $logoSgd = asset('assets/images/logo-icon.png');
-    $logo = $logoSgd;
+    $logoSgd = asset('assets/images/sgd-logo.png');
+    $logo = asset('assets/images/sgd-favicon.png');
     if (session('cliente_logo') && Storage::disk('public')->exists(session('cliente_logo'))) {
         $logo = asset('storage/' . session('cliente_logo'));
     } else {
@@ -40,6 +40,7 @@
 <head>
     <meta charset="utf-8">
     <title>{{ $titulo }}</title>
+    <link rel="icon" href="{{ asset('assets/images/sgd-favicon.png') }}">
     <style>
         @page { size: A4 landscape; margin: 12mm; }
         * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -111,7 +112,7 @@
         .footer { border-top:1px solid #b9d3c2; margin-top:18px; padding-top:14px; }
         .institutional-footer { align-items:center; display:flex; gap:26px; }
         .sgd-brand { align-items:center; display:flex; gap:10px; min-width:230px; }
-        .sgd-brand img { height:52px; object-fit:contain; width:52px; }
+        .sgd-brand img { height:52px; object-fit:contain; width:auto; }
         .sgd-brand strong { color:#111827; display:block; font-size:22px; line-height:1; }
         .sgd-brand span { color:#14532d; display:block; font-size:12px; font-weight:800; }
         .cmg-data { color:#111827; font-size:10px; line-height:1.45; }
@@ -294,8 +295,7 @@
         <footer class="footer">
             <div class="institutional-footer">
                 <div class="sgd-brand">
-                    <img src="{{ $logoSgd }}" alt="SGDemandas">
-                    <div><strong>SGD</strong><span>Demandas</span></div>
+                    <img src="{{ $logoSgd }}" alt="SGD Demandas">
                 </div>
                 <div class="cmg-data">
                     <strong>CMG Assessoria e Tecnologia</strong>

@@ -124,12 +124,9 @@
 
                 {{-- Header --}}
                 <div class="text-center mb-5">
-                    <div class="d-flex align-items-center justify-content-center gap-2 mb-2">
-                        <img src="{{ asset('assets/images/logo-icon.png') }}" alt="SGDemandas" style="height: 42px; width: auto;">
-                        <h1 class="h4 mb-0 fw-bold text-dark" style="letter-spacing: -0.5px;">
-                            SGD-<span id="logo-accent" class="sgd-verde">Demandas</span>
-                        </h1>
-                    </div>
+                    <h1 class="mb-3">
+                        <img src="{{ asset('assets/images/sgd-logo.png') }}" alt="SGD Demandas" style="height: 64px; width: auto;">
+                    </h1>
                     <p class="text-muted-custom fs-14" id="login-subtitle">Sistema de Gestão de Demandas</p>
                 </div>
 
@@ -221,8 +218,8 @@
                     linkCad?.setAttribute('href', @json(route('register.create')));
                     btnSubmit.classList.remove('btn-modern-warning');
                     btnSubmit.classList.add('btn-modern-primary');
-                    logoAccent.classList.remove('sgd-laranja');
-                    logoAccent.classList.add('sgd-verde');
+                    logoAccent?.classList.remove('sgd-laranja');
+                    logoAccent?.classList.add('sgd-verde');
                 } else {
                     hidTipo.value = '1';
                     btnEmp.classList.add('active');
@@ -231,8 +228,8 @@
                     linkCad?.setAttribute('href', @json(route('register.create', ['cit' => 1])));
                     btnSubmit.classList.remove('btn-modern-primary');
                     btnSubmit.classList.add('btn-modern-warning');
-                    logoAccent.classList.remove('sgd-verde');
-                    logoAccent.classList.add('sgd-laranja');
+                    logoAccent?.classList.remove('sgd-verde');
+                    logoAccent?.classList.add('sgd-laranja');
                 }
             }
 

@@ -1,8 +1,7 @@
 {{-- Topo da tela de escolher o municipio: logo, usuario e Sair. --}}
             <header class="base-picker__topbar">
                 <a href="{{ $logoLink ?? '#' }}" class="brand brand-sgd" aria-label="SGDemandas">
-                    <img src="{{ asset('assets/images/logo-icon.png') }}" alt="">
-                    <span>SGD-<b>Demandas</b></span>
+                    <img src="{{ asset('assets/images/sgd-logo.png') }}" alt="SGD Demandas">
                 </a>
 
                 <div class="user-actions">

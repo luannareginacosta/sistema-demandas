@@ -304,7 +304,7 @@
             .base-card-form { margin: 0; display: flex; }
         button.base-card { width: 100%; font: inherit; text-align: left; cursor: pointer; }
         .brand-sgd { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
-        .brand-sgd img { height: 40px; width: auto; }
+        .brand-sgd img { height: 44px; width: auto; }
         .brand-sgd span { color: var(--picker-ink); font-size: 19px; font-weight: 800; letter-spacing: -.3px; }
         .brand-sgd span b { color: var(--picker-primary); }
 </style>

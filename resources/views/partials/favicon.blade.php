@@ -1,18 +1,13 @@
-{{-- Favicon: logo do município selecionado; antes de escolher, o do município cadastrado --}}
+{{-- Favicon: logo do municipio selecionado; sem municipio escolhido (login, escolher), o icone do SGD --}}
 @php
-    $favicon = asset('assets/images/favicon.png');
+    $favicon = asset('assets/images/sgd-favicon.png');
+    $faviconApple = asset('assets/images/sgd-favicon-180.png');
     try {
-        $disco = \Illuminate\Support\Facades\Storage::disk('public');
         $logoBase = session('cliente_logo');
-        if ($logoBase && $disco->exists($logoBase)) {
-            $favicon = asset('storage/' . $logoBase);
-        } else {
-            $munFav = \App\Models\Municipio::first();
-            if ($munFav && $munFav->foto && $disco->exists($munFav->foto)) {
-                $favicon = asset('storage/' . $munFav->foto);
-            }
+        if ($logoBase && \Illuminate\Support\Facades\Storage::disk('public')->exists($logoBase)) {
+            $favicon = $faviconApple = asset('storage/' . $logoBase);
         }
     } catch (\Throwable $e) {}
 @endphp
 <link rel="icon" href="{{ $favicon }}">
-<link rel="apple-touch-icon" href="{{ $favicon }}">
+<link rel="apple-touch-icon" href="{{ $faviconApple }}">
