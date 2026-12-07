@@ -15,6 +15,8 @@ return Application::configure(basePath: dirname(__DIR__))
     'cliente.selecionado' => \App\Http\Middleware\CheckSelectedCliente::class,
                 'master' => \App\Http\Middleware\EnsureUserIsMaster::class,
                 'citizen.self'   => \App\Http\Middleware\AllowCitizenSelf::class,
+                // Área administrativa: só com a senha do administrativo (bases, Central de Atualizações e Cobranças)
+                'administrativo' => \App\Http\Middleware\LiberaAdministrativo::class,
 
 ]);
 

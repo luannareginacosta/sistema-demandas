@@ -2,7 +2,9 @@
 
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Admin\AdministrativoController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ClienteController;
 use App\Http\Controllers\CategoriaController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\DashboardController;
@@ -26,6 +28,30 @@ Route::get('register', [AuthController::class, 'showRegisterForm'])->name('regis
 Route::post('register', [AuthController::class, 'register'])->name('register.store');
 
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+/*
+|--------------------------------------------------------------------------
+| Área administrativa (só Master, com a senha do administrativo)
+|--------------------------------------------------------------------------
+| Link "Administrativo" no rodapé da tela de escolher o município: bases dos municípios com as
+| demandas, Central de Atualizações e Cobranças. A senha é só do administrativo (não é a do login):
+| fica em sgd_configuracoes (database/sql/2026-11-26-administrativo.sql) e é definida no
+| servidor com "php artisan sgd:senha-administrativo". Vale 30 minutos sem uso.
+*/
+Route::middleware(['auth', 'master'])->prefix('administrativo')->name('administrativo.')->group(function () {
+    Route::get('/', [AdministrativoController::class, 'index'])->name('index'); // bloqueada: pede a senha
+    Route::post('/entrar', [AdministrativoController::class, 'entrar'])->name('entrar');
+    Route::post('/bloquear', [AdministrativoController::class, 'bloquear'])->name('bloquear');
+    Route::post('/trocar-senha', [AdministrativoController::class, 'trocarSenha'])->middleware('administrativo')->name('trocar-senha');
+});
+
+// Bases dos municípios (gestão), dentro da área administrativa. Base nova: pela Implantação de município.
+Route::middleware(['auth', 'master', 'administrativo'])->group(function () {
+    Route::resource('clientes', ClienteController::class)->only(['index', 'create', 'edit', 'update']);
+    Route::post('clientes/{cliente}/vincular', [ClienteController::class, 'vincularUsuario'])->name('clientes.vincular');
+    Route::post('clientes/{cliente}/usuarios/{user}/update-permissao', [ClienteController::class, 'updatePermissao'])->name('clientes.usuarios.update');
+    Route::delete('clientes/{cliente}/usuarios/{user}/desvincular', [ClienteController::class, 'desvincularUsuario'])->name('clientes.usuarios.desvincular');
+});
 
 Route::middleware('auth')->group(function () {
     Route::get('/escolher-municipio', [AuthController::class, 'showEscolherMunicipio'])->name('municipio.escolher');
