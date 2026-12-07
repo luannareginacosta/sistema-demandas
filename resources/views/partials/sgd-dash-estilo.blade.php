@@ -51,6 +51,7 @@
   .sgd-forte{font-weight:600}.sgd-dias{color:#9a3412}
   .sgd-vazio{margin:0;color:#5b6b62;font-size:14px}
   /* Dashboard */
+  .sgd-dash>.sgd-box{flex:none}
   .sgd-filtro{display:flex;flex-direction:column;gap:10px;align-items:flex-end}
   .sgd-atalhos,.sgd-datas{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
   .sgd-pill{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:99px;border:1px solid #cfd8d3;background:#fff;color:#334139!important;font-size:14px;font-weight:500}
