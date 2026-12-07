@@ -135,7 +135,8 @@ class ImportadorGit
     public function lerCommits(): array
     {
         $saida = $this->git([
-            'log', '--since=' . self::INICIO, '--no-merges', '--name-status',
+            // Com a hora: so a data, o git usa a hora de agora (e perde os commits do comeco do dia)
+            'log', '--since=' . self::INICIO . ' 00:00:00', '--no-merges', '--name-status',
             '--format=%x1e%H%x1f%an%x1f%aI%x1f%B%x1d',
         ]);
 
