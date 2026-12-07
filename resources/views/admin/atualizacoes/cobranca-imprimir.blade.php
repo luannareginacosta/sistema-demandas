@@ -37,7 +37,7 @@
         tr.total td { font-weight: 700; background: #f5f7fb; border-bottom: 0; }
         .reg { color: #64748b; font-size: 9.5px; display: block; margin-top: 1px; }
         .tag { display: inline-block; padding: 0 6px; border-radius: 99px; font-weight: 700; font-size: 8.5px; color: #fff; vertical-align: 1px; margin-left: 3px; }
-        .tag.erro { background: #c81e1e; } .tag.ajuste { background: #c2410c; } .tag.conferir { background: #a16207; }
+        .tag.erro { background: #c81e1e; } .tag.pago { background: #0e7490; } .tag.ajuste { background: #c2410c; } .tag.conferir { background: #a16207; }
         .destaque { font-size: 14px; font-weight: 700; }
         .nota { color: #64748b; font-size: 10px; }
         footer { margin-top: 16px; color: #64748b; font-size: 9.5px; border-top: 1px solid #e4e9f2; padding-top: 8px; }
@@ -116,6 +116,7 @@
                                 {{ $l['o_que'] }}
                                 @if($l['rotulo'])<span class="tag {{ $l['rotulo'] === 'Erro corrigido' ? 'erro' : 'ajuste' }}">{{ $l['rotulo'] }}</span>@endif
                                 @if(!$l['conferido'])<span class="tag conferir">Conferir</span>@endif
+                                @if($l['pago_dia'])<span class="tag pago">Pago no dia {{ \Illuminate\Support\Carbon::parse($l['pago_dia'])->format('d/m') }}</span>@endif
                                 @if($l['o_que'] !== $l['registro'])<span class="reg">{{ $l['registro'] }}</span>@endif
                             </td>
                             <td>{{ $l['onde'] }}</td>
@@ -165,6 +166,10 @@
                 @endforeach
                 @if(abs($c['descontos']) > 0.004)<tr><td>Descontos da negociação ({{ $c['negociados'] === 1 ? '1 item' : $c['negociados'] . ' itens' }})</td><td class="num">− {{ $R($c['descontos']) }}</td></tr>@endif
                 <tr class="total"><td>Total</td><td class="num">{{ $R($c['total']) }}</td></tr>
+                @if($c['pagosNoDia'] > 0)
+                    <tr><td>Já pago no dia ({{ $c['pagosNoDia'] === 1 ? '1 item' : $c['pagosNoDia'] . ' itens' }})</td><td class="num">− {{ $R($c['pagoNoDia']) }}</td></tr>
+                    <tr class="total"><td>Falta receber</td><td class="num">{{ $R($c['aReceber']) }}</td></tr>
+                @endif
             </tbody>
         </table>
         @if($aberto && $naoSubiu->isNotEmpty())

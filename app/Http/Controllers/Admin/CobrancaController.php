@@ -83,10 +83,20 @@ class CobrancaController extends Controller
             $valores[$chave] = $valor;
         }
 
-        $quantos = $cobranca->salvarNegociados($periodo, $valores, $request->user()?->id);
+        // Pago no dia: a lista "itens" traz todos os itens da tela; marcado = pago[chave]
+        $pagos = [];
+        $marcados = (array) $request->input('pago', []);
+        foreach ((array) $request->input('itens', []) as $chave) {
+            if (is_string($chave) && preg_match('/^[0-9a-f]{40}$/', $chave)) {
+                $pagos[$chave] = !empty($marcados[$chave]);
+            }
+        }
+
+        [$negociados, $pagosNoDia] = $cobranca->salvarNegociados($periodo, $valores, $pagos, $request->user()?->id);
 
         return redirect()->route('atualizacoes.cobranca', ['periodo' => $periodo['chave']])
-            ->with('success', 'Negociação salva: ' . ($quantos === 1 ? '1 item negociado' : $quantos . ' itens negociados') . ' neste período.');
+            ->with('success', 'Salvo: ' . ($negociados === 1 ? '1 item negociado' : $negociados . ' itens negociados')
+                . ' e ' . ($pagosNoDia === 1 ? '1 pago no dia' : $pagosNoDia . ' pagos no dia') . ' neste período.');
     }
 
     /** Relatorio dos descontos (itens negociados) do periodo, para imprimir ou salvar em PDF. */

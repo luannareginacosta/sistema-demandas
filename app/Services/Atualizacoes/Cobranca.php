@@ -207,6 +207,10 @@ class Cobranca
             'tabela' => round(array_sum(array_column($linhas, 'valor')), 2),
             'descontos' => round(array_sum(array_column($linhas, 'desconto')), 2),
             'negociados' => count(array_filter($linhas, fn (array $l) => $l['negociado'] !== null)),
+            // Pago no dia: itens pagos a parte; o que falta receber no fechamento e o total menos eles
+            'pagoNoDia' => round(array_sum(array_map(fn (array $l) => $l['pago_dia'] ? $l['cobrado'] : 0, $linhas)), 2),
+            'pagosNoDia' => count(array_filter($linhas, fn (array $l) => (bool) $l['pago_dia'])),
+            'aReceber' => round(array_sum(array_map(fn (array $l) => $l['pago_dia'] ? 0 : $l['cobrado'], $linhas)), 2),
             'quantidade' => count($linhas),
             'precos' => $precos,
             'registros' => $registros,
@@ -340,11 +344,14 @@ class Cobranca
     }
 
     /** Linha com a chave e os campos da negociacao (linhas antigas, de antes da negociacao, cobram a tabela). */
-    public function completarLinha(array $l, ?float $negociado = null): array
+    public function completarLinha(array $l, ?float $negociado = null, ?string $pagoDia = null): array
     {
         $l['chave'] = $l['chave'] ?? self::chaveDaLinha($l);
         if (!array_key_exists('negociado', $l)) {
             $l['negociado'] = $negociado;
+        }
+        if (!array_key_exists('pago_dia', $l)) {
+            $l['pago_dia'] = $pagoDia;
         }
         $l['cobrado'] = round($l['negociado'] ?? $l['valor'], 2);
         $l['desconto'] = round($l['valor'] - $l['cobrado'], 2);
@@ -356,41 +363,54 @@ class Cobranca
     public function aplicarNegociados(array $linhas): array
     {
         $chaves = array_map(fn (array $l) => self::chaveDaLinha($l), $linhas);
-        $negociados = $chaves ? AtualizacaoNegociado::query()->whereIn('chave', $chaves)->pluck('valor', 'chave')->all() : [];
+        $negociados = $chaves ? AtualizacaoNegociado::query()->whereIn('chave', $chaves)->get()->keyBy('chave') : collect();
 
         return array_map(function (array $l) use ($negociados) {
             $chave = self::chaveDaLinha($l);
+            $n = $negociados->get($chave);
 
-            return $this->completarLinha($l + ['chave' => $chave], isset($negociados[$chave]) ? (float) $negociados[$chave] : null);
+            return $this->completarLinha(
+                $l + ['chave' => $chave],
+                $n && $n->valor !== null ? (float) $n->valor : null,
+                $n?->pago_dia?->toDateString()
+            );
         }, $linhas);
     }
 
     /**
-     * Salva a negociacao dos itens do periodo aberto. $valores: chave => valor (vazio = volta para a tabela).
-     * So mexe nos itens que estao no periodo. Devolve quantos itens ficaram negociados.
+     * Salva a negociacao dos itens do periodo aberto. $valores: chave => valor (null = volta para a
+     * tabela); $pagos: chave => true/false (pago no dia). Item marcado agora como pago ganha a data
+     * de hoje; o que ja estava pago guarda a data. So mexe nos itens que estao no periodo.
+     * Devolve [itens negociados, itens pagos no dia].
      */
-    public function salvarNegociados(array $periodo, array $valores, ?int $userId = null): int
+    public function salvarNegociados(array $periodo, array $valores, array $pagos = [], ?int $userId = null): array
     {
         $linhas = collect($this->montar($periodo)['linhas'])->keyBy('chave');
 
-        DB::transaction(function () use ($linhas, $valores, $userId) {
-            foreach ($valores as $chave => $valor) {
+        DB::transaction(function () use ($linhas, $valores, $pagos, $userId) {
+            foreach (array_unique(array_merge(array_keys($valores), array_keys($pagos))) as $chave) {
                 $linha = $linhas->get($chave);
                 if (!$linha) {
                     continue;
                 }
-                if ($valor === null || $valor === '') {
+                $valor = array_key_exists($chave, $valores) ? $valores[$chave] : $linha['negociado'];
+                $pago = array_key_exists($chave, $pagos) ? (bool) $pagos[$chave] : (bool) $linha['pago_dia'];
+                if ($valor === null && !$pago) {
                     AtualizacaoNegociado::query()->where('chave', $chave)->delete();
                     continue;
                 }
-                AtualizacaoNegociado::query()->updateOrCreate(
-                    ['chave' => $chave],
-                    ['atualizacao_id' => $linha['registro_id'], 'valor' => round((float) $valor, 2), 'user_id' => $userId]
-                );
+                AtualizacaoNegociado::query()->updateOrCreate(['chave' => $chave], [
+                    'atualizacao_id' => $linha['registro_id'],
+                    'valor' => $valor === null ? null : round((float) $valor, 2),
+                    'pago_dia' => $pago ? ($linha['pago_dia'] ?: now()->toDateString()) : null,
+                    'user_id' => $userId,
+                ]);
             }
         });
 
-        return AtualizacaoNegociado::query()->whereIn('chave', $linhas->keys()->all())->count();
+        $salvos = AtualizacaoNegociado::query()->whereIn('chave', $linhas->keys()->all())->get();
+
+        return [$salvos->whereNotNull('valor')->count(), $salvos->whereNotNull('pago_dia')->count()];
     }
 
     /** "1.234,56" ou "1234.56" ou "0" -> 1234.56; vazio -> null; texto que nao e numero -> false. */
@@ -421,7 +441,7 @@ class Cobranca
                 'inicio' => $periodo['inicio']->toDateString(),
                 'fim' => $periodo['fim']->toDateString(),
                 'total' => $cobranca['total'],
-                'valor_pago' => isset($dados['valor_pago']) && $dados['valor_pago'] !== '' ? round((float) $dados['valor_pago'], 2) : $cobranca['total'],
+                'valor_pago' => isset($dados['valor_pago']) && $dados['valor_pago'] !== '' ? round((float) $dados['valor_pago'], 2) : $cobranca['aReceber'],
                 'pago_em' => $dados['pago_em'],
                 'observacao' => $dados['observacao'] ?? null,
                 'itens' => $cobranca['linhas'],

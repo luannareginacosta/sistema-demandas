@@ -36,7 +36,7 @@
         tr.total td { font-weight: 700; background: #f5f7fb; border-bottom: 0; }
         .reg { color: #64748b; font-size: 9.5px; display: block; margin-top: 1px; }
         .tag { display: inline-block; padding: 0 6px; border-radius: 99px; font-weight: 700; font-size: 8.5px; color: #fff; vertical-align: 1px; margin-left: 3px; }
-        .tag.erro { background: #c81e1e; } .tag.ajuste { background: #c2410c; } .tag.conferir { background: #a16207; }
+        .tag.erro { background: #c81e1e; } .tag.pago { background: #0e7490; } .tag.ajuste { background: #c2410c; } .tag.conferir { background: #a16207; }
         .destaque { font-size: 14px; font-weight: 700; }
         .nota { color: #64748b; font-size: 10px; }
         footer { margin-top: 16px; color: #64748b; font-size: 9.5px; border-top: 1px solid #e4e9f2; padding-top: 8px; }
@@ -79,6 +79,7 @@
                         <td>
                             {{ $l['o_que'] }}
                             @if($l['cobrado'] == 0)<span class="tag ajuste">Não cobrado</span>@endif
+                            @if($l['pago_dia'])<span class="tag pago">Pago no dia {{ \Illuminate\Support\Carbon::parse($l['pago_dia'])->format('d/m') }}</span>@endif
                             @if($l['o_que'] !== $l['registro'])<span class="reg">{{ $l['registro'] }}</span>@endif
                             @if($l['onde'] && $l['onde'] !== '—')<span class="reg">{{ $l['onde'] }}</span>@endif
                         </td>

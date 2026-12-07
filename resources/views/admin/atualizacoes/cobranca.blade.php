@@ -28,6 +28,7 @@
     // Valor negociado no campo: "0,00", "12,50"; vazio = cobra a tabela
     $campoNegociado = fn (array $l) => old('negociado.' . $l['chave'], $l['negociado'] === null ? '' : number_format($l['negociado'], 2, ',', '.'));
     $temDesconto = abs($c['descontos'] ?? 0) > 0.004;
+    $temPagoNoDia = ($c['pagosNoDia'] ?? 0) > 0;
 @endphp
 
 <div class="main-content-container overflow-hidden pb-4">
@@ -84,11 +85,15 @@
             </div>
         </x-sgf.card>
     @else
-        <div class="atv-numeros atv-numeros-4">
+        <div class="atv-numeros atv-numeros-auto">
             <x-sgf.kpi rotulo="Total do período" :valor="$R($c['total'])" icone="ri-money-dollar-circle-line" cor="verde"
                        :dica="e(($aberto ? 'de ' . $periodo['inicio']->format('d/m') . ' a ' . $ate->format('d/m/Y') : $periodo['rotulo']) . ($temDesconto ? ' · tabela ' . $R($c['tabela']) : ''))" />
             <x-sgf.kpi rotulo="Descontos" :valor="$R($c['descontos'])" icone="ri-discount-percent-line" cor="laranja" :href="route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']])"
                        :dica="e($c['negociados'] === 1 ? '1 item negociado' : $c['negociados'] . ' itens negociados')" />
+            @if($aberto || $temPagoNoDia)
+                <x-sgf.kpi rotulo="Pago no dia" :valor="$R($c['pagoNoDia'])" icone="ri-hand-coin-line" cor="ciano"
+                           :dica="e(($c['pagosNoDia'] === 1 ? '1 item pago à parte' : $c['pagosNoDia'] . ' itens pagos à parte') . ' · falta receber ' . $R($c['aReceber']))" />
+            @endif
             <x-sgf.kpi rotulo="O que entrou" :valor="$c['quantidade']" icone="ri-list-check-2" cor="azul"
                        :dica="e(($c['quantidade'] === 1 ? 'item' : 'itens') . ' de ' . ($aberto ? count($c['incluidos']) : $c['registros']->count()) . ' registros')" />
             @if($aberto)
@@ -124,6 +129,10 @@
                             <tr><td colspan="4" class="text-end">Descontos da negociação</td><td class="atv-valor atv-desconto">− {{ $R($c['descontos']) }}</td></tr>
                         @endif
                         <tr class="atv-total"><td colspan="3">Total</td><td class="atv-valor">{{ $R($c['tabela']) }}</td><td class="atv-valor">{{ $R($c['total']) }}</td></tr>
+                        @if($temPagoNoDia)
+                            <tr><td colspan="4" class="text-end">Pago no dia ({{ $c['pagosNoDia'] === 1 ? '1 item' : $c['pagosNoDia'] . ' itens' }})</td><td class="atv-valor">− {{ $R($c['pagoNoDia']) }}</td></tr>
+                            <tr class="atv-total"><td colspan="4">Falta receber no fechamento</td><td class="atv-valor">{{ $R($c['aReceber']) }}</td></tr>
+                        @endif
                     </tbody>
                 </table>
             </div>
@@ -137,11 +146,13 @@
             </form>
             <x-sgf.aviso cor="azul" icone="ri-discount-percent-line">
                 <strong>Negociado:</strong> deixe vazio para cobrar o preço da tabela, coloque <strong>0</strong> para não cobrar o item, ou o valor combinado.
+                Marque <strong>Pago no dia</strong> no item que o cliente já pagou à parte: ele continua no período, mas sai do que falta receber.
                 Depois clique em <strong>Salvar negociação</strong> (o botão fica no pé da tela). O relatório de
                 <a href="{{ route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']]) }}" target="_blank" class="fw-semibold">descontos</a> mostra cada item negociado.
             </x-sgf.aviso>
             <div class="atv-barra-negociar">
-                <span>Total com a negociação: <strong>{{ $R($c['total']) }}</strong>@if($temDesconto) <span class="atv-sub">(tabela {{ $R($c['tabela']) }} · descontos {{ $R($c['descontos']) }})</span>@endif</span>
+                <span>Total com a negociação: <strong>{{ $R($c['total']) }}</strong>@if($temDesconto) <span class="atv-sub">(tabela {{ $R($c['tabela']) }} · descontos {{ $R($c['descontos']) }})</span>@endif
+                    @if($temPagoNoDia) · falta receber <strong>{{ $R($c['aReceber']) }}</strong> <span class="atv-sub">(pago no dia {{ $R($c['pagoNoDia']) }})</span>@endif</span>
                 <button type="submit" form="form-negociar" class="btn btn-primary btn-sm"><i class="ri-save-line"></i> Salvar negociação</button>
             </div>
         @endif
@@ -154,7 +165,7 @@
                         :subtitulo="e($cat['ajuda'] . ' ' . Cobranca::textoPreco($chave, $r['preco']) . '.')">
                 <div class="table-responsive">
                     <table class="table mb-0 align-middle atv-cobranca">
-                        <thead><tr><th style="width: 150px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="text-end" style="width: 70px">Qtd</th><th class="text-end" style="width: 100px">Tabela</th><th class="text-end" style="width: 130px">Negociado</th></tr></thead>
+                        <thead><tr><th style="width: 150px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="text-end" style="width: 70px">Qtd</th><th class="text-end" style="width: 100px">Tabela</th><th class="text-end" style="width: 130px">Negociado</th><th class="text-center" style="width: 96px">Pago no dia</th></tr></thead>
                         <tbody>
                             @foreach($r['linhas'] as $l)
                                 <tr>
@@ -184,9 +195,21 @@
                                             <span class="atv-sub">—</span>
                                         @endif
                                     </td>
+                                    <td class="text-center">
+                                        @if($aberto)
+                                            <input type="hidden" name="itens[]" value="{{ $l['chave'] }}" form="form-negociar">
+                                            <input type="checkbox" class="form-check-input" name="pago[{{ $l['chave'] }}]" value="1" form="form-negociar"
+                                                   @checked(old('pago.' . $l['chave'], $l['pago_dia'] ? 1 : 0)) aria-label="Pago no dia: {{ $l['o_que'] }}">
+                                            @if($l['pago_dia'])<div class="atv-sub">{{ \Illuminate\Support\Carbon::parse($l['pago_dia'])->format('d/m') }}</div>@endif
+                                        @elseif($l['pago_dia'])
+                                            <x-sgf.etiqueta cor="ciano">{{ \Illuminate\Support\Carbon::parse($l['pago_dia'])->format('d/m') }}</x-sgf.etiqueta>
+                                        @else
+                                            <span class="atv-sub">—</span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
-                            <tr class="atv-total"><td colspan="3">Total · {{ Cobranca::quantidade($chave, $r['quantidade']) }}</td><td></td><td class="atv-valor">{{ $R($r['valor']) }}</td><td class="atv-valor">{{ $R($r['cobrado']) }}</td></tr>
+                            <tr class="atv-total"><td colspan="3">Total · {{ Cobranca::quantidade($chave, $r['quantidade']) }}</td><td></td><td class="atv-valor">{{ $R($r['valor']) }}</td><td class="atv-valor">{{ $R($r['cobrado']) }}</td><td></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -265,7 +288,7 @@
                     </div>
                     <div class="col-6 col-lg-3">
                         <label class="form-label-sgf" for="valor_pago">Valor pago (R$)</label>
-                        <input type="number" name="valor_pago" id="valor_pago" class="form-control" step="0.01" min="0" value="{{ old('valor_pago', number_format($c['total'], 2, '.', '')) }}">
+                        <input type="number" name="valor_pago" id="valor_pago" class="form-control" step="0.01" min="0" value="{{ old('valor_pago', number_format($c['aReceber'], 2, '.', '')) }}">
                     </div>
                     <div class="col-12 col-lg">
                         <label class="form-label-sgf" for="observacao">Observação</label>
