@@ -106,6 +106,9 @@
     .atv-commit { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px dashed var(--sgf-borda-card); font-size: 13px; }
     .atv-commit:last-child { border-bottom: 0; }
     .atv-numeros.atv-numeros-auto { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+    .atv-nao-salvo { display: none; color: #b45309; font-weight: 600; font-size: 13px; }
+    .atv-barra-negociar.is-alterado { border-color: #f59e0b; background: #fffbeb; }
+    .atv-barra-negociar.is-alterado .atv-nao-salvo { display: inline-flex; align-items: center; gap: 4px; }
     .atv-negociado { max-width: 120px; margin-left: auto; }
     .atv-riscado { text-decoration: line-through; color: #94a3b8 !important; }
     .atv-desconto { color: #c2410c !important; }

@@ -147,14 +147,9 @@
             <x-sgf.aviso cor="azul" icone="ri-discount-percent-line">
                 <strong>Negociado:</strong> deixe vazio para cobrar o preço da tabela, coloque <strong>0</strong> para não cobrar o item, ou o valor combinado.
                 Marque <strong>Pago no dia</strong> no item que o cliente já pagou à parte: ele continua no período, mas sai do que falta receber.
-                Depois clique em <strong>Salvar negociação</strong> (o botão fica no pé da tela). O relatório de
+                Depois clique em <strong>Salvar negociação</strong> (o botão fica no pé da tela, sempre à vista enquanto você rola os itens). O relatório de
                 <a href="{{ route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']]) }}" target="_blank" class="fw-semibold">descontos</a> mostra cada item negociado.
             </x-sgf.aviso>
-            <div class="atv-barra-negociar">
-                <span>Total com a negociação: <strong>{{ $R($c['total']) }}</strong>@if($temDesconto) <span class="atv-sub">(tabela {{ $R($c['tabela']) }} · descontos {{ $R($c['descontos']) }})</span>@endif
-                    @if($temPagoNoDia) · falta receber <strong>{{ $R($c['aReceber']) }}</strong> <span class="atv-sub">(pago no dia {{ $R($c['pagoNoDia']) }})</span>@endif</span>
-                <button type="submit" form="form-negociar" class="btn btn-primary btn-sm"><i class="ri-save-line"></i> Salvar negociação</button>
-            </div>
         @endif
 
         {{-- Cada categoria, com as linhas --}}
@@ -215,6 +210,16 @@
                 </div>
             </x-sgf.card>
         @endforeach
+
+        {{-- Barra de salvar: depois das tabelas, para ficar presa no pé da tela enquanto rola os itens --}}
+        @if($aberto && $c['linhas'] !== [])
+            <div class="atv-barra-negociar" id="barra-negociar">
+                <span>Total com a negociação: <strong>{{ $R($c['total']) }}</strong>@if($temDesconto) <span class="atv-sub">(tabela {{ $R($c['tabela']) }} · descontos {{ $R($c['descontos']) }})</span>@endif
+                    @if($temPagoNoDia) · falta receber <strong>{{ $R($c['aReceber']) }}</strong> <span class="atv-sub">(pago no dia {{ $R($c['pagoNoDia']) }})</span>@endif</span>
+                <span class="atv-nao-salvo"><i class="ri-error-warning-line"></i> Há mudanças que ainda não foram salvas</span>
+                <button type="submit" form="form-negociar" class="btn btn-primary btn-sm"><i class="ri-save-line"></i> Salvar negociação</button>
+            </div>
+        @endif
 
         @if($c['linhas'] === [])
             <x-sgf.card>
@@ -339,3 +344,24 @@
     </x-sgf.card>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    // Avisa que ha mudanca sem salvar na negociacao (valor negociado ou pago no dia)
+    (function () {
+        var barra = document.getElementById('barra-negociar');
+        if (!barra) { return; }
+        document.querySelectorAll('[form="form-negociar"]').forEach(function (campo) {
+            ['input', 'change'].forEach(function (evento) {
+                campo.addEventListener(evento, function () { barra.classList.add('is-alterado'); });
+            });
+        });
+        // Enter num campo salva (em vez de nao fazer nada)
+        document.querySelectorAll('input.atv-negociado').forEach(function (campo) {
+            campo.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); document.getElementById('form-negociar').requestSubmit(); }
+            });
+        });
+    })();
+</script>
+@endpush
