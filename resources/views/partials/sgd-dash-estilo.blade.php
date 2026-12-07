@@ -75,4 +75,13 @@
   .sgd-hbarra-trilho{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#eef1ef}
   .sgd-nota{margin:0;font-size:12px;color:#5b6b62;display:flex;align-items:center;gap:6px}
   @media (max-width:768px){.sgd-filtro,.sgd-atalhos,.sgd-datas{align-items:flex-start;justify-content:flex-start}}
+  .sgd-filtros{gap:16px}
+  .sgd-filtros-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  .sgd-filtros-grade label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:#334139;margin:0}
+  .sgd-filtros-grade select,.sgd-filtros-grade input{height:44px;border:1px solid #cfd8d3;border-radius:10px;padding:0 10px;font:inherit;font-size:14px;color:#1c2b22;background:#fff;width:100%}
+  .sgd-filtros-grade select:focus,.sgd-filtros-grade input:focus{outline:2px solid #86c99c;border-color:#15803d}
+  .sgd-filtros-acoes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+  .sgd-filtros-acoes .sgd-link{margin-right:auto}
+  button.sgd-btn{border:0;cursor:pointer}
+  button.sgd-btn-sec{border:1px solid #cfd8d3}
 </style>

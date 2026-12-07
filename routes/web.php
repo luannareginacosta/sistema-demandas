@@ -58,6 +58,7 @@ $user->unreadNotifications->markAsRead();
     Route::post('/notifications/{id}/mark', [NotificationsController::class, 'markRead'])->name('notifications.mark');
     Route::delete('/notifications/clear-all', [NotificationsController::class, 'clearAll'])->name('notifications.clearAll');
 Route::get('/dashboard', [DashboardController::class,'index'])->name('dashboard.index');
+Route::get('/dashboard/relatorio', [DashboardController::class,'relatorio'])->name('dashboard.relatorio');
 Route::get('/dashboard/data', [DashboardController::class,'data'])->name('dashboard.data');
 
 Route::get('/support', function () {

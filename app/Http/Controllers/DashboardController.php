@@ -23,19 +23,32 @@ class DashboardController extends Controller
         return $q;
     }
 
-    /** Página principal do dashboard (indicadores do período). */
+    /** Página principal do dashboard (indicadores com filtros). */
     public function index(Request $request)
     {
+        $f      = $this->filtros($request);
+        $opcoes = $this->opcoesFiltros();
+
+        return view('dashboard.index', $this->indicadores($f) + [
+            'filtros'      => $f,
+            'opcoes'       => $opcoes,
+            'filtrosTexto' => $this->filtrosTexto($f, $opcoes),
+        ]);
+    }
+
+    /** Calcula todos os indicadores e gráficos com os filtros dados. */
+    protected function indicadores(array $f): array
+    {
         $db  = $this->conn();
-        $ini = $this->dataValida($request->input('ini'));
-        $fim = $this->dataValida($request->input('fim'));
+        $ini = $f['ini'];
+        $fim = $f['fim'];
 
         $aberto = "d.status IN ('pendente','standby','encaminhado','iniciada')";
         $tempo  = "CASE WHEN d.status='concluido' AND d.data_inicio IS NOT NULL AND d.data_fim IS NOT NULL
                         THEN DATEDIFF(d.data_fim, d.data_inicio) + 1 END";
 
         // ===== Totais por status =====
-        $row = $this->applyPeriodFilter(
+        $row = $this->aplicarFiltros(
             $db->table('demandas as d')->selectRaw("
                 COUNT(*) as total,
                 SUM(d.status='pendente')    as pendentes,
@@ -46,7 +59,7 @@ class DashboardController extends Controller
                 SUM($aberto)                as abertas,
                 AVG($tempo)                 as tmedio
             "),
-            $ini, $fim
+            $f
         )->first() ?? (object) [];
 
         $total = (int) ($row->total ?? 0);
@@ -68,7 +81,7 @@ class DashboardController extends Controller
         if ($ini && Carbon::parse($ini)->startOfMonth()->gt($iniSerie)) {
             $iniSerie = Carbon::parse($ini)->startOfMonth();
         }
-        $rawMes = $this->applyPeriodFilter(
+        $rawMes = $this->aplicarFiltros(
             $db->table('demandas as d')
                ->selectRaw("
                     DATE_FORMAT(d.data_inicio, '%Y-%m') as ym,
@@ -79,7 +92,7 @@ class DashboardController extends Controller
                ")
                ->whereBetween('d.data_inicio', [$iniSerie->toDateString(), $fimSerie->toDateString()])
                ->groupBy('ym'),
-            $ini, $fim
+            $f
         )->get()->keyBy('ym');
 
         $meses = [];
@@ -96,7 +109,7 @@ class DashboardController extends Controller
         }
 
         // ===== Por secretaria (da demanda ou do setor dela) =====
-        $secretarias = $this->applyPeriodFilter(
+        $secretarias = $this->aplicarFiltros(
             $db->table('demandas as d')
                ->leftJoin('setores as s', 's.id', '=', 'd.setor_id')
                ->leftJoin('secretarias as sec', function ($j) {
@@ -111,11 +124,11 @@ class DashboardController extends Controller
                ->groupBy('sec.id', 'sec.sigla', 'sec.nome')
                ->orderByDesc('total')
                ->limit(10),
-            $ini, $fim
+            $f
         )->get();
 
         // ===== Por setor =====
-        $setores = $this->applyPeriodFilter(
+        $setores = $this->aplicarFiltros(
             $db->table('demandas as d')
                ->leftJoin('setores as s', 's.id', '=', 'd.setor_id')
                ->selectRaw("
@@ -127,11 +140,11 @@ class DashboardController extends Controller
                ->groupBy('s.id', 's.nome')
                ->orderByDesc('total')
                ->limit(10),
-            $ini, $fim
+            $f
         )->get();
 
         // ===== Responsáveis =====
-        $responsaveis = $this->applyPeriodFilter(
+        $responsaveis = $this->aplicarFiltros(
             $db->table('demandas as d')
                ->leftJoin('users as u', 'u.id', '=', 'd.responsavel_id')
                ->selectRaw("
@@ -145,16 +158,160 @@ class DashboardController extends Controller
                ->groupBy('u.id', 'u.name')
                ->orderByDesc('total')
                ->limit(12),
-            $ini, $fim
+            $f
         )->get();
 
-        return view('dashboard.index', [
-            'filtros'      => ['ini' => $ini, 'fim' => $fim],
+        return [
             'cards'        => $cards,
             'meses'        => $meses,
             'secretarias'  => $secretarias,
             'setores'      => $setores,
             'responsaveis' => $responsaveis,
+        ];
+    }
+
+    /** Situações aceitas no filtro (chave => status no banco). */
+    public const SITUACOES = [
+        'aberto'      => ['pendente', 'standby', 'encaminhado', 'iniciada'],
+        'pendente'    => ['pendente'],
+        'standby'     => ['standby'],
+        'encaminhado' => ['encaminhado'],
+        'iniciada'    => ['iniciada'],
+        'concluido'   => ['concluido'],
+    ];
+
+    /** Lê os filtros da tela (só valores válidos). */
+    protected function filtros(Request $request): array
+    {
+        $id = fn($k) => ctype_digit((string) $request->input($k)) ? (int) $request->input($k) : null;
+        $sit = $request->input('situacao');
+        return [
+            'ini'            => $this->dataValida($request->input('ini')),
+            'fim'            => $this->dataValida($request->input('fim')),
+            'situacao'       => array_key_exists((string) $sit, self::SITUACOES) ? $sit : null,
+            'secretaria_id'  => $id('secretaria_id'),
+            'setor_id'       => $id('setor_id'),
+            'responsavel_id' => $id('responsavel_id'),   // 0 = sem responsável
+            'categoria_id'   => $id('categoria_id'),
+        ];
+    }
+
+    /** Aplica todos os filtros da tela na consulta (tabela demandas com apelido d). */
+    protected function aplicarFiltros($q, array $f)
+    {
+        $this->applyPeriodFilter($q, $f['ini'], $f['fim']);
+        if ($f['situacao']) $q->whereIn('d.status', self::SITUACOES[$f['situacao']]);
+        if ($f['secretaria_id']) {
+            $sec = $f['secretaria_id'];
+            $q->where(function ($w) use ($sec) {
+                $w->where('d.secretaria_id', $sec)
+                  ->orWhere(function ($w2) use ($sec) {
+                      $w2->whereNull('d.secretaria_id')
+                         ->whereIn('d.setor_id', function ($s) use ($sec) {
+                             $s->select('id')->from('setores')->where('secretaria_id', $sec);
+                         });
+                  });
+            });
+        }
+        if ($f['setor_id'])     $q->where('d.setor_id', $f['setor_id']);
+        if ($f['categoria_id']) $q->where('d.categoria_id', $f['categoria_id']);
+        if ($f['responsavel_id'] !== null) {
+            $f['responsavel_id'] === 0 ? $q->whereNull('d.responsavel_id') : $q->where('d.responsavel_id', $f['responsavel_id']);
+        }
+        return $q;
+    }
+
+    /** Listas para os campos de filtro. */
+    protected function opcoesFiltros(): array
+    {
+        $db = $this->conn();
+        $cli = session('cliente_id');
+        return [
+            'secretarias'  => $db->table('secretarias')->when($cli, fn($q) => $q->where('cliente_id', $cli))->orderBy('nome')->get(['id', 'nome', 'sigla']),
+            'setores'      => $db->table('setores')->when($cli, fn($q) => $q->where('cliente_id', $cli))->orderBy('nome')->get(['id', 'nome']),
+            'categorias'   => $db->table('categorias')->when($cli, fn($q) => $q->where('cliente_id', $cli))->orderBy('descricao')->get(['id', 'descricao']),
+            'responsaveis' => $db->table('users')->whereIn('id', function ($s) use ($cli) {
+                                  $s->select('responsavel_id')->from('demandas')->whereNotNull('responsavel_id')
+                                    ->when($cli, fn($q) => $q->where('cliente_id', $cli));
+                              })->orderBy('name')->get(['id', 'name']),
+        ];
+    }
+
+    /** Textos dos filtros usados (para a tela e o relatório). */
+    protected function filtrosTexto(array $f, array $opcoes): array
+    {
+        $nomes = ['aberto' => 'Em aberto', 'pendente' => 'Pendentes', 'standby' => 'Em espera',
+                  'encaminhado' => 'Encaminhadas', 'iniciada' => 'Iniciadas', 'concluido' => 'Concluídas'];
+        $acha = fn($lista, $id, $campo) => optional(collect($lista)->firstWhere('id', $id))->{$campo};
+        $periodo = ($f['ini'] || $f['fim'])
+            ? ($f['ini'] ? Carbon::parse($f['ini'])->format('d/m/Y') : 'início') . ' a ' . ($f['fim'] ? Carbon::parse($f['fim'])->format('d/m/Y') : 'hoje')
+            : 'Todo o período';
+        $sec = $f['secretaria_id'] ? collect($opcoes['secretarias'])->firstWhere('id', $f['secretaria_id']) : null;
+        return [
+            'Período'     => $periodo,
+            'Situação'    => $f['situacao'] ? $nomes[$f['situacao']] : 'Todas',
+            'Secretaria'  => $sec ? ($sec->sigla ? $sec->sigla . ' · ' . $sec->nome : $sec->nome) : 'Todas',
+            'Setor'       => $f['setor_id'] ? ($acha($opcoes['setores'], $f['setor_id'], 'nome') ?? '—') : 'Todos',
+            'Responsável' => $f['responsavel_id'] === null ? 'Todos'
+                             : ($f['responsavel_id'] === 0 ? 'Sem responsável' : ($acha($opcoes['responsaveis'], $f['responsavel_id'], 'name') ?? '—')),
+            'Categoria'   => $f['categoria_id'] ? ($acha($opcoes['categorias'], $f['categoria_id'], 'descricao') ?? '—') : 'Todas',
+        ];
+    }
+
+    /** Relatório para imprimir / salvar PDF, com os filtros da tela. */
+    public function relatorio(Request $request)
+    {
+        $db     = $this->conn();
+        $f      = $this->filtros($request);
+        $opcoes = $this->opcoesFiltros();
+        $limite = 5000;
+
+        $base = fn() => $this->aplicarFiltros(
+            $db->table('demandas as d')
+               ->leftJoin('setores as s', 's.id', '=', 'd.setor_id')
+               ->leftJoin('secretarias as sec', function ($j) {
+                   $j->on('sec.id', '=', DB::raw('COALESCE(d.secretaria_id, s.secretaria_id)'));
+               }),
+            $f
+        );
+
+        $tot = $base()->selectRaw("
+                COUNT(*) as total,
+                SUM(d.status IN ('pendente','standby','encaminhado','iniciada')) as abertas,
+                SUM(d.status='pendente') as pendentes,
+                SUM(d.status='concluido') as concluidas,
+                AVG(CASE WHEN d.status='concluido' AND d.data_inicio IS NOT NULL AND d.data_fim IS NOT NULL
+                         THEN DATEDIFF(d.data_fim, d.data_inicio) + 1 END) as tmedio
+            ")->first();
+        $total = (int) ($tot->total ?? 0);
+
+        $linhas = $base()
+            ->leftJoin('solicitantes as so', 'so.id', '=', 'd.solicitante_id')
+            ->leftJoin('users as u', 'u.id', '=', 'd.responsavel_id')
+            ->leftJoin('categorias as c', 'c.id', '=', 'd.categoria_id')
+            ->selectRaw("
+                d.id, d.protocolo, d.titulo, d.status, d.data_inicio, d.data_fim, d.created_at,
+                COALESCE(sec.nome, 'Sem secretaria') as secretaria, sec.sigla as secretaria_sigla,
+                s.nome as setor, so.nome as solicitante, u.name as responsavel, c.descricao as categoria
+            ")
+            ->orderByRaw("sec.nome IS NULL, sec.nome, COALESCE(d.data_inicio, d.created_at)")
+            ->limit($limite)
+            ->get();
+
+        return view('dashboard.relatorio', $this->indicadores($f) + [
+            'titulo'   => 'Relatório de demandas',
+            'filtros'  => $this->filtrosTexto($f, $opcoes),
+            'resumo'   => [
+                'Total de demandas' => number_format($total, 0, ',', '.'),
+                'Em aberto'         => number_format((int) $tot->abertas, 0, ',', '.'),
+                'Pendentes'         => number_format((int) $tot->pendentes, 0, ',', '.'),
+                'Concluídas'        => number_format((int) $tot->concluidas, 0, ',', '.'),
+                '% concluídas'      => number_format($total ? $tot->concluidas * 100 / $total : 0, 1, ',', '.') . '%',
+                'Tempo médio'       => $tot->tmedio !== null ? number_format($tot->tmedio, 1, ',', '.') . ' dias' : '—',
+            ],
+            'linhas'   => $linhas,
+            'total'    => $total,
+            'limite'   => $limite,
         ]);
     }
 

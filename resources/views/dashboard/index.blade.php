@@ -19,6 +19,8 @@
     ['nome' => 'Últimos 12 meses', 'ini' => $hoje->copy()->startOfMonth()->subMonths(11)->toDateString(), 'fim' => $hoje->toDateString()],
     ['nome' => 'Este ano',         'ini' => $hoje->copy()->startOfYear()->toDateString(), 'fim' => $hoje->toDateString()],
   ];
+  $outrosFiltros = collect($filtros)->except(['ini', 'fim'])->filter(fn($x) => $x !== null)->all();
+  $resumoFiltros = collect($filtrosTexto)->reject(fn($x) => in_array($x, ['Todas', 'Todos'], true))->implode(' · ');
   $periodoTxt = ($ini || $fim)
     ? ($ini ? Carbon::parse($ini)->format('d/m/Y') : 'início') . ' a ' . ($fim ? Carbon::parse($fim)->format('d/m/Y') : 'hoje')
     : 'Todo o período';
@@ -39,7 +41,11 @@
   $maxSet = max(1, (int) ($setores->max('total') ?? 0));
   $altura = fn($n) => $n ? max(2, round($n / $maxMes * 220)) : 0;
 
-  $urlLista = fn($st = null) => route('demanda.index', array_filter(['f_status' => $st, 'f_inicio' => $ini, 'f_fim' => $fim]));
+  $urlLista = fn($st = null) => route('demanda.index', array_filter([
+      'f_status' => $st, 'f_inicio' => $ini, 'f_fim' => $fim,
+      'f_secretaria_id' => $filtros['secretaria_id'] ?? null, 'f_setor_id' => $filtros['setor_id'] ?? null,
+      'f_responsavel_id' => ($filtros['responsavel_id'] ?? null) ?: null,
+  ]));
 @endphp
 
 <div class="sgd-dash">
@@ -49,22 +55,69 @@
     <div>
       <p class="sgd-sub">Painel de indicadores · pela data de início</p>
       <h1 class="sgd-ola">Dashboard</h1>
-      <p class="sgd-resumo">{{ $periodoTxt }} · <strong>{{ $fmtInt($total) }}</strong> {{ $total == 1 ? 'demanda' : 'demandas' }}</p>
+      <p class="sgd-resumo">{{ $resumoFiltros }} · <strong>{{ $fmtInt($total) }}</strong> {{ $total == 1 ? 'demanda' : 'demandas' }}</p>
     </div>
-    <form method="GET" action="{{ route('dashboard.index') }}" class="sgd-filtro">
-      <div class="sgd-atalhos">
-        @foreach($atalhos as $a)
-          @php $ativo = $a['ini'] === $ini && $a['fim'] === $fim; @endphp
-          <a href="{{ route('dashboard.index', array_filter(['ini' => $a['ini'], 'fim' => $a['fim']])) }}" class="sgd-pill {{ $ativo ? 'sgd-pill-ativo' : '' }}">{{ $a['nome'] }}</a>
-        @endforeach
-      </div>
-      <div class="sgd-datas">
-        <label>De <input type="date" name="ini" value="{{ $ini }}"></label>
-        <label>Até <input type="date" name="fim" value="{{ $fim }}"></label>
-        <button type="submit" class="sgd-btn sgd-btn-pri">Filtrar</button>
-      </div>
-    </form>
+    <div class="sgd-atalhos">
+      @foreach($atalhos as $a)
+        @php $ativo = $a['ini'] === $ini && $a['fim'] === $fim; @endphp
+        <a href="{{ route('dashboard.index', array_filter(array_merge($outrosFiltros, ['ini' => $a['ini'], 'fim' => $a['fim']]))) }}" class="sgd-pill {{ $ativo ? 'sgd-pill-ativo' : '' }}">{{ $a['nome'] }}</a>
+      @endforeach
+    </div>
   </section>
+
+  {{-- Filtros --}}
+  <form method="GET" action="{{ route('dashboard.index') }}" class="sgd-box sgd-filtros">
+    <div class="sgd-filtros-grade">
+      <label>Situação
+        <select name="situacao">
+          <option value="">Todas</option>
+          @foreach(['aberto' => 'Em aberto', 'pendente' => 'Pendentes', 'standby' => 'Em espera', 'encaminhado' => 'Encaminhadas', 'iniciada' => 'Iniciadas', 'concluido' => 'Concluídas'] as $k => $v)
+            <option value="{{ $k }}" @selected(($filtros['situacao'] ?? null) === $k)>{{ $v }}</option>
+          @endforeach
+        </select>
+      </label>
+      <label>Secretaria
+        <select name="secretaria_id">
+          <option value="">Todas</option>
+          @foreach($opcoes['secretarias'] as $o)
+            <option value="{{ $o->id }}" @selected(($filtros['secretaria_id'] ?? null) === $o->id)>{{ $o->sigla ? $o->sigla.' · '.$o->nome : $o->nome }}</option>
+          @endforeach
+        </select>
+      </label>
+      <label>Setor
+        <select name="setor_id">
+          <option value="">Todos</option>
+          @foreach($opcoes['setores'] as $o)
+            <option value="{{ $o->id }}" @selected(($filtros['setor_id'] ?? null) === $o->id)>{{ $o->nome }}</option>
+          @endforeach
+        </select>
+      </label>
+      <label>Responsável
+        <select name="responsavel_id">
+          <option value="">Todos</option>
+          <option value="0" @selected(($filtros['responsavel_id'] ?? null) === 0)>Sem responsável</option>
+          @foreach($opcoes['responsaveis'] as $o)
+            <option value="{{ $o->id }}" @selected(($filtros['responsavel_id'] ?? null) === $o->id)>{{ $o->name }}</option>
+          @endforeach
+        </select>
+      </label>
+      <label>Categoria
+        <select name="categoria_id">
+          <option value="">Todas</option>
+          @foreach($opcoes['categorias'] as $o)
+            <option value="{{ $o->id }}" @selected(($filtros['categoria_id'] ?? null) === $o->id)>{{ $o->descricao }}</option>
+          @endforeach
+        </select>
+      </label>
+      <label>De <input type="date" name="ini" value="{{ $ini }}"></label>
+      <label>Até <input type="date" name="fim" value="{{ $fim }}"></label>
+    </div>
+    <div class="sgd-filtros-acoes">
+      <a href="{{ route('dashboard.index') }}" class="sgd-link">Limpar filtros</a>
+      <button type="submit" class="sgd-btn sgd-btn-sec">Aplicar filtros</button>
+      <button type="submit" formaction="{{ route('dashboard.relatorio') }}" formtarget="_blank" class="sgd-btn sgd-btn-pri"><i class="ri-printer-line"></i> Gerar relatório</button>
+    </div>
+  </form>
 
   {{-- Indicadores --}}
   <section class="sgd-cards">
