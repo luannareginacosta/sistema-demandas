@@ -105,5 +105,10 @@
     .atv-ajuda { font-size: 12.5px; color: var(--sgf-texto-3); margin: 0 0 6px; }
     .atv-commit { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px dashed var(--sgf-borda-card); font-size: 13px; }
     .atv-commit:last-child { border-bottom: 0; }
+    .atv-negociado { max-width: 120px; margin-left: auto; }
+    .atv-riscado { text-decoration: line-through; color: #94a3b8 !important; }
+    .atv-desconto { color: #c2410c !important; }
+    .atv-barra-negociar { position: sticky; bottom: 12px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+        margin: 0 0 16px; padding: 10px 14px; border: 1px solid #dbe3ee; border-radius: 12px; background: rgba(255, 255, 255, .96); box-shadow: 0 6px 20px rgba(15, 23, 42, .10); }
 </style>
 @endpush

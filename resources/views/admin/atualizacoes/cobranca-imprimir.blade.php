@@ -79,7 +79,7 @@
             @endif
         </p>
         <table>
-            <thead><tr><th>Categoria</th><th>Preço</th><th class="num">Quantidade</th><th class="num">Valor</th></tr></thead>
+            <thead><tr><th>Categoria</th><th>Preço</th><th class="num">Quantidade</th><th class="num">Tabela</th><th class="num">Cobrado</th></tr></thead>
             <tbody>
                 @foreach(Cobranca::CATEGORIAS as $chave => $cat)
                     @php $r = $c['resumo'][$chave]; @endphp
@@ -88,9 +88,11 @@
                         <td>{{ Cobranca::textoPreco($chave, $r['preco']) }}</td>
                         <td class="num">{{ Cobranca::quantidade($chave, $r['quantidade']) }}</td>
                         <td class="num">{{ $R($r['valor']) }}</td>
+                        <td class="num">{{ $R($r['cobrado']) }}</td>
                     </tr>
                 @endforeach
-                <tr class="total"><td colspan="3">Total</td><td class="num">{{ $R($c['total']) }}</td></tr>
+                @if(abs($c['descontos']) > 0.004)<tr><td colspan="4">Descontos da negociação</td><td class="num">− {{ $R($c['descontos']) }}</td></tr>@endif
+                <tr class="total"><td colspan="3">Total</td><td class="num">{{ $R($c['tabela']) }}</td><td class="num">{{ $R($c['total']) }}</td></tr>
             </tbody>
         </table>
         <p class="nota">
@@ -103,9 +105,9 @@
             @php $r = $c['resumo'][$chave]; @endphp
             @continue(!$r['linhas'])
             <h2>{{ $cat['secao'] }}</h2>
-            <p>{{ Cobranca::quantidade($chave, $r['quantidade']) }}{{ $cat['unidade'] ? '' : ($r['quantidade'] === 1 ? ' item' : ' itens') }} × {{ Cobranca::textoPreco($chave, $r['preco']) }}: {{ $R($r['valor']) }}.</p>
+            <p>{{ Cobranca::quantidade($chave, $r['quantidade']) }}{{ $cat['unidade'] ? '' : ($r['quantidade'] === 1 ? ' item' : ' itens') }} × {{ Cobranca::textoPreco($chave, $r['preco']) }}: {{ $R($r['valor']) }}@if(abs($r['desconto']) > 0.004); com a negociação, {{ $R($r['cobrado']) }}@endif.</p>
             <table>
-                <thead><tr><th style="width: 92px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="num" style="width: 34px">Qtd</th><th class="num" style="width: 62px">Valor</th></tr></thead>
+                <thead><tr><th style="width: 92px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="num" style="width: 34px">Qtd</th><th class="num" style="width: 62px">Tabela</th><th class="num" style="width: 62px">Cobrado</th></tr></thead>
                 <tbody>
                     @foreach($r['linhas'] as $l)
                         <tr>
@@ -119,9 +121,10 @@
                             <td>{{ $l['onde'] }}</td>
                             <td class="num">{{ $l['quantidade'] }}</td>
                             <td class="num">{{ $R($l['valor']) }}</td>
+                            <td class="num">{{ $R($l['cobrado']) }}</td>
                         </tr>
                     @endforeach
-                    <tr class="total"><td colspan="3">Total</td><td class="num">{{ $r['quantidade'] }}</td><td class="num">{{ $R($r['valor']) }}</td></tr>
+                    <tr class="total"><td colspan="3">Total</td><td class="num">{{ $r['quantidade'] }}</td><td class="num">{{ $R($r['valor']) }}</td><td class="num">{{ $R($r['cobrado']) }}</td></tr>
                 </tbody>
             </table>
         @endforeach
@@ -160,6 +163,7 @@
                     @continue(!$r['quantidade'])
                     <tr><td>{{ $cat['secao'] }} ({{ Cobranca::quantidade($chave, $r['quantidade']) }} × {{ $R($r['preco']) }})</td><td class="num">{{ $R($r['valor']) }}</td></tr>
                 @endforeach
+                @if(abs($c['descontos']) > 0.004)<tr><td>Descontos da negociação ({{ $c['negociados'] === 1 ? '1 item' : $c['negociados'] . ' itens' }})</td><td class="num">− {{ $R($c['descontos']) }}</td></tr>@endif
                 <tr class="total"><td>Total</td><td class="num">{{ $R($c['total']) }}</td></tr>
             </tbody>
         </table>

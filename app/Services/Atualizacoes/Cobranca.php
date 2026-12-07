@@ -4,6 +4,7 @@ namespace App\Services\Atualizacoes;
 
 use App\Models\Atualizacoes\Atualizacao;
 use App\Models\Atualizacoes\AtualizacaoBanco;
+use App\Models\Atualizacoes\AtualizacaoNegociado;
 use App\Models\Atualizacoes\AtualizacaoPeriodo;
 use App\Models\Atualizacoes\AtualizacaoPreco;
 use App\Models\Atualizacoes\AtualizacaoRelatorio;
@@ -161,7 +162,7 @@ class Cobranca
         if ($pago) {
             $precos = ($pago->precos ?: []) + $this->precos();
             $registros = $pago->registros()->with($relacoes)->orderBy('feito_em')->orderBy('id')->get();
-            $linhas = $pago->itens ?? [];
+            $linhas = array_map(fn (array $l) => $this->completarLinha($l), $pago->itens ?? []);
             $naoSubiu = $semValor = $conferir = collect();
         } else {
             $precos = $this->precos();
@@ -180,6 +181,7 @@ class Cobranca
                 return ['registro' => $r, 'linhas' => $doRegistro, 'valor' => round(array_sum(array_column($doRegistro, 'valor')), 2)];
             });
             $conferir = $noAr->where('conferido', false)->values();
+            $linhas = $this->aplicarNegociados($linhas);
         }
 
         usort($linhas, fn (array $a, array $b) => [$a['quando'][0] ?? '', $a['registro_id']] <=> [$b['quando'][0] ?? '', $b['registro_id']]);
@@ -191,6 +193,8 @@ class Cobranca
                 'quantidade' => array_sum(array_column($daqui, 'quantidade')),
                 'preco' => (float) ($precos[$chave] ?? $c['padrao']),
                 'valor' => round(array_sum(array_column($daqui, 'valor')), 2),
+                'cobrado' => round(array_sum(array_column($daqui, 'cobrado')), 2),
+                'desconto' => round(array_sum(array_column($daqui, 'desconto')), 2),
                 'linhas' => $daqui,
             ];
         }
@@ -198,7 +202,11 @@ class Cobranca
         return [
             'linhas' => $linhas,
             'resumo' => $resumo,
-            'total' => round(array_sum(array_column($linhas, 'valor')), 2),
+            // Total: o que vai ser cobrado (com a negociacao). Tabela: pelos precos, sem negociacao.
+            'total' => round(array_sum(array_column($linhas, 'cobrado')), 2),
+            'tabela' => round(array_sum(array_column($linhas, 'valor')), 2),
+            'descontos' => round(array_sum(array_column($linhas, 'desconto')), 2),
+            'negociados' => count(array_filter($linhas, fn (array $l) => $l['negociado'] !== null)),
             'quantidade' => count($linhas),
             'precos' => $precos,
             'registros' => $registros,
@@ -323,6 +331,81 @@ class Cobranca
         }
 
         return $linhas;
+    }
+
+    /** Chave de um item da cobranca: registro, categoria, o que foi feito e onde aparece. */
+    public static function chaveDaLinha(array $l): string
+    {
+        return sha1($l['registro_id'] . '|' . $l['categoria'] . '|' . $l['o_que'] . '|' . $l['onde']);
+    }
+
+    /** Linha com a chave e os campos da negociacao (linhas antigas, de antes da negociacao, cobram a tabela). */
+    public function completarLinha(array $l, ?float $negociado = null): array
+    {
+        $l['chave'] = $l['chave'] ?? self::chaveDaLinha($l);
+        if (!array_key_exists('negociado', $l)) {
+            $l['negociado'] = $negociado;
+        }
+        $l['cobrado'] = round($l['negociado'] ?? $l['valor'], 2);
+        $l['desconto'] = round($l['valor'] - $l['cobrado'], 2);
+
+        return $l;
+    }
+
+    /** Coloca o valor negociado em cada item do periodo aberto. */
+    public function aplicarNegociados(array $linhas): array
+    {
+        $chaves = array_map(fn (array $l) => self::chaveDaLinha($l), $linhas);
+        $negociados = $chaves ? AtualizacaoNegociado::query()->whereIn('chave', $chaves)->pluck('valor', 'chave')->all() : [];
+
+        return array_map(function (array $l) use ($negociados) {
+            $chave = self::chaveDaLinha($l);
+
+            return $this->completarLinha($l + ['chave' => $chave], isset($negociados[$chave]) ? (float) $negociados[$chave] : null);
+        }, $linhas);
+    }
+
+    /**
+     * Salva a negociacao dos itens do periodo aberto. $valores: chave => valor (vazio = volta para a tabela).
+     * So mexe nos itens que estao no periodo. Devolve quantos itens ficaram negociados.
+     */
+    public function salvarNegociados(array $periodo, array $valores, ?int $userId = null): int
+    {
+        $linhas = collect($this->montar($periodo)['linhas'])->keyBy('chave');
+
+        DB::transaction(function () use ($linhas, $valores, $userId) {
+            foreach ($valores as $chave => $valor) {
+                $linha = $linhas->get($chave);
+                if (!$linha) {
+                    continue;
+                }
+                if ($valor === null || $valor === '') {
+                    AtualizacaoNegociado::query()->where('chave', $chave)->delete();
+                    continue;
+                }
+                AtualizacaoNegociado::query()->updateOrCreate(
+                    ['chave' => $chave],
+                    ['atualizacao_id' => $linha['registro_id'], 'valor' => round((float) $valor, 2), 'user_id' => $userId]
+                );
+            }
+        });
+
+        return AtualizacaoNegociado::query()->whereIn('chave', $linhas->keys()->all())->count();
+    }
+
+    /** "1.234,56" ou "1234.56" ou "0" -> 1234.56; vazio -> null; texto que nao e numero -> false. */
+    public static function numero(?string $texto): float|null|false
+    {
+        $t = trim((string) $texto);
+        if ($t === '') {
+            return null;
+        }
+        $t = str_replace(['R$', ' '], '', $t);
+        if (str_contains($t, ',')) {
+            $t = str_replace(['.', ','], ['', '.'], $t);
+        }
+
+        return is_numeric($t) ? (float) $t : false;
     }
 
     /**

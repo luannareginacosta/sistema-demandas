@@ -59,6 +59,46 @@ class CobrancaController extends Controller
             ->with('success', 'Preços salvos. Valem para os períodos abertos; o que já foi pago continua com o preço da época.');
     }
 
+    /** Valor negociado de cada item do periodo aberto (vazio = cobra a tabela; 0 = nao cobra). */
+    public function negociar(Request $request, Cobranca $cobranca)
+    {
+        if ($pendente = AtualizacaoController::pendente()) {
+            return $pendente;
+        }
+
+        $periodo = $cobranca->periodo($request->input('periodo'));
+        if ($periodo['fechado']) {
+            return back()->withErrors(['negociado' => 'Este período já foi pago: a negociação não muda mais.']);
+        }
+
+        $valores = [];
+        foreach ((array) $request->input('negociado', []) as $chave => $texto) {
+            if (!is_string($chave) || !preg_match('/^[0-9a-f]{40}$/', $chave)) {
+                continue;
+            }
+            $valor = Cobranca::numero(is_string($texto) ? $texto : null);
+            if ($valor === false || ($valor !== null && ($valor < 0 || $valor > 99999.99))) {
+                return back()->withInput()->withErrors(['negociado' => 'O valor negociado precisa ser um número de 0 a 99.999,99 (ex.: 0 ou 12,50). Deixe vazio para cobrar o preço da tabela.']);
+            }
+            $valores[$chave] = $valor;
+        }
+
+        $quantos = $cobranca->salvarNegociados($periodo, $valores, $request->user()?->id);
+
+        return redirect()->route('atualizacoes.cobranca', ['periodo' => $periodo['chave']])
+            ->with('success', 'Negociação salva: ' . ($quantos === 1 ? '1 item negociado' : $quantos . ' itens negociados') . ' neste período.');
+    }
+
+    /** Relatorio dos descontos (itens negociados) do periodo, para imprimir ou salvar em PDF. */
+    public function descontos(Request $request, Cobranca $cobranca)
+    {
+        if ($pendente = AtualizacaoController::pendente()) {
+            return $pendente;
+        }
+
+        return view('admin.atualizacoes.cobranca-descontos', $this->dados($cobranca, $cobranca->periodo($request->query('periodo'))));
+    }
+
     /** Fecha o primeiro periodo aberto como pago. */
     public function fechar(Request $request, Cobranca $cobranca)
     {

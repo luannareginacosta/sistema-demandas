@@ -20,6 +20,8 @@ Route::post('/banco/{item}/aplicado', [AtualizacaoController::class, 'marcarApli
 Route::get('/cobranca', [CobrancaController::class, 'index'])->name('cobranca');
 Route::get('/cobranca/imprimir', [CobrancaController::class, 'imprimir'])->name('cobranca.imprimir');
 Route::post('/cobranca/precos', [CobrancaController::class, 'precos'])->name('cobranca.precos');
+Route::post('/cobranca/negociar', [CobrancaController::class, 'negociar'])->name('cobranca.negociar');
+Route::get('/cobranca/descontos', [CobrancaController::class, 'descontos'])->name('cobranca.descontos');
 Route::post('/cobranca/fechar', [CobrancaController::class, 'fechar'])->name('cobranca.fechar');
 Route::post('/cobranca/{periodo}/reabrir', [CobrancaController::class, 'reabrir'])->whereNumber('periodo')->name('cobranca.reabrir');
 

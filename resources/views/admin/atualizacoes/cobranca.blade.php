@@ -25,12 +25,16 @@
         'icone' => $p['fechado'] ? 'ri-checkbox-circle-line' : 'ri-time-line',
     ])->all();
     $linkRegistro = fn (int $id) => route('atualizacoes.edit', $id);
+    // Valor negociado no campo: "0,00", "12,50"; vazio = cobra a tabela
+    $campoNegociado = fn (array $l) => old('negociado.' . $l['chave'], $l['negociado'] === null ? '' : number_format($l['negociado'], 2, ',', '.'));
+    $temDesconto = abs($c['descontos'] ?? 0) > 0.004;
 @endphp
 
 <div class="main-content-container overflow-hidden pb-4">
     <x-sgf.cabecalho titulo="Cobrança" subtitulo="Do dia 15 ao dia 15: o que subiu no SGD e quanto vale cada coisa" icone="ri-money-dollar-circle-line"
                      :inicio="false" :caminho="['Administrativo' => route('administrativo.index'), 'Controle de Atualizações' => route('atualizacoes.index'), 'Cobrança' => null]">
         <a href="{{ route('atualizacoes.cobranca.imprimir', ['periodo' => $periodo['chave']]) }}" target="_blank" class="btn btn-light" title="Relatório do período para imprimir ou salvar em PDF"><i class="ri-printer-line"></i> Imprimir</a>
+        <a href="{{ route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']]) }}" target="_blank" class="btn btn-light" title="Relatório dos itens negociados, com os descontos dados"><i class="ri-discount-percent-line"></i> Descontos</a>
         <a href="#precos" class="btn btn-light"><i class="ri-price-tag-3-line"></i> Preços</a>
     </x-sgf.cabecalho>
 
@@ -57,7 +61,7 @@
         <x-sgf.aviso cor="verde" icone="ri-checkbox-circle-line">
             Pago em {{ $pago->pago_em?->format('d/m/Y') ?? '—' }}: <strong>{{ $R($pago->valor_pago) }}</strong>@if(abs((float) $pago->valor_pago - (float) $pago->total) > 0.004) (o período somou {{ $R($pago->total) }})@endif.
             {{ $pago->observacao }}
-            O que entrou neste período não conta de novo. Os valores são os da tabela de preços do dia em que foi fechado.
+            O que entrou neste período não conta de novo. Os valores são os da tabela de preços do dia em que foi fechado, com a negociação da época.
         </x-sgf.aviso>
     @endif
 
@@ -80,9 +84,11 @@
             </div>
         </x-sgf.card>
     @else
-        <div class="atv-numeros">
+        <div class="atv-numeros atv-numeros-4">
             <x-sgf.kpi rotulo="Total do período" :valor="$R($c['total'])" icone="ri-money-dollar-circle-line" cor="verde"
-                       :dica="e($aberto ? 'de ' . $periodo['inicio']->format('d/m') . ' a ' . $ate->format('d/m/Y') : $periodo['rotulo'])" />
+                       :dica="e(($aberto ? 'de ' . $periodo['inicio']->format('d/m') . ' a ' . $ate->format('d/m/Y') : $periodo['rotulo']) . ($temDesconto ? ' · tabela ' . $R($c['tabela']) : ''))" />
+            <x-sgf.kpi rotulo="Descontos" :valor="$R($c['descontos'])" icone="ri-discount-percent-line" cor="laranja" :href="route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']])"
+                       :dica="e($c['negociados'] === 1 ? '1 item negociado' : $c['negociados'] . ' itens negociados')" />
             <x-sgf.kpi rotulo="O que entrou" :valor="$c['quantidade']" icone="ri-list-check-2" cor="azul"
                        :dica="e(($c['quantidade'] === 1 ? 'item' : 'itens') . ' de ' . ($aberto ? count($c['incluidos']) : $c['registros']->count()) . ' registros')" />
             @if($aberto)
@@ -99,7 +105,7 @@
                     subtitulo="O relatório conta uma vez em cada tela onde aparece: o mesmo relatório em 5 telas conta 5. O dia e a hora de cada item são os do commit no Git do SGD.">
             <div class="table-responsive">
                 <table class="table mb-0 align-middle atv-cobranca">
-                    <thead><tr><th>Categoria</th><th>Preço</th><th class="text-end">Quantidade</th><th class="text-end">Valor</th></tr></thead>
+                    <thead><tr><th>Categoria</th><th>Preço</th><th class="text-end">Quantidade</th><th class="text-end">Tabela</th><th class="text-end">Cobrado</th></tr></thead>
                     <tbody>
                         @foreach(Cobranca::CATEGORIAS as $chave => $cat)
                             @php $r = $c['resumo'][$chave]; @endphp
@@ -111,23 +117,44 @@
                                 <td class="atv-nowrap">{{ Cobranca::textoPreco($chave, $r['preco']) }}</td>
                                 <td class="text-end atv-nowrap">{{ Cobranca::quantidade($chave, $r['quantidade']) }}</td>
                                 <td class="atv-valor">{{ $R($r['valor']) }}</td>
+                                <td class="atv-valor">{{ $R($r['cobrado']) }}</td>
                             </tr>
                         @endforeach
-                        <tr class="atv-total"><td colspan="3">Total</td><td class="atv-valor">{{ $R($c['total']) }}</td></tr>
+                        @if($temDesconto)
+                            <tr><td colspan="4" class="text-end">Descontos da negociação</td><td class="atv-valor atv-desconto">− {{ $R($c['descontos']) }}</td></tr>
+                        @endif
+                        <tr class="atv-total"><td colspan="3">Total</td><td class="atv-valor">{{ $R($c['tabela']) }}</td><td class="atv-valor">{{ $R($c['total']) }}</td></tr>
                     </tbody>
                 </table>
             </div>
         </x-sgf.card>
 
+        {{-- Negociacao: os campos "Negociado" das tabelas abaixo pertencem a este formulario --}}
+        @if($aberto && $c['linhas'] !== [])
+            <form method="POST" action="{{ route('atualizacoes.cobranca.negociar') }}" id="form-negociar">
+                @csrf
+                <input type="hidden" name="periodo" value="{{ $periodo['chave'] }}">
+            </form>
+            <x-sgf.aviso cor="azul" icone="ri-discount-percent-line">
+                <strong>Negociado:</strong> deixe vazio para cobrar o preço da tabela, coloque <strong>0</strong> para não cobrar o item, ou o valor combinado.
+                Depois clique em <strong>Salvar negociação</strong> (o botão fica no pé da tela). O relatório de
+                <a href="{{ route('atualizacoes.cobranca.descontos', ['periodo' => $periodo['chave']]) }}" target="_blank" class="fw-semibold">descontos</a> mostra cada item negociado.
+            </x-sgf.aviso>
+            <div class="atv-barra-negociar">
+                <span>Total com a negociação: <strong>{{ $R($c['total']) }}</strong>@if($temDesconto) <span class="atv-sub">(tabela {{ $R($c['tabela']) }} · descontos {{ $R($c['descontos']) }})</span>@endif</span>
+                <button type="submit" form="form-negociar" class="btn btn-primary btn-sm"><i class="ri-save-line"></i> Salvar negociação</button>
+            </div>
+        @endif
+
         {{-- Cada categoria, com as linhas --}}
         @foreach(Cobranca::CATEGORIAS as $chave => $cat)
             @php $r = $c['resumo'][$chave]; @endphp
             @continue(!$r['linhas'])
-            <x-sgf.card :titulo="$cat['secao'] . ' · ' . $R($r['valor'])" :icone="$cat['icone']" :corpo="false" id="cat-{{ $chave }}"
+            <x-sgf.card :titulo="$cat['secao'] . ' · ' . $R($r['cobrado'])" :icone="$cat['icone']" :corpo="false" id="cat-{{ $chave }}"
                         :subtitulo="e($cat['ajuda'] . ' ' . Cobranca::textoPreco($chave, $r['preco']) . '.')">
                 <div class="table-responsive">
                     <table class="table mb-0 align-middle atv-cobranca">
-                        <thead><tr><th style="width: 150px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="text-end" style="width: 70px">Qtd</th><th class="text-end" style="width: 100px">Valor</th></tr></thead>
+                        <thead><tr><th style="width: 150px">Feito em</th><th>O que foi feito</th><th>Onde aparece</th><th class="text-end" style="width: 70px">Qtd</th><th class="text-end" style="width: 100px">Tabela</th><th class="text-end" style="width: 130px">Negociado</th></tr></thead>
                         <tbody>
                             @foreach($r['linhas'] as $l)
                                 <tr>
@@ -146,10 +173,20 @@
                                         @else<span class="{{ str_starts_with($l['onde'], '/') ? 'atv-uri' : '' }}">{{ $l['onde'] }}</span>@endif
                                     </td>
                                     <td class="text-end">{{ $l['quantidade'] }}</td>
-                                    <td class="atv-valor">{{ $R($l['valor']) }}</td>
+                                    <td class="atv-valor {{ $l['negociado'] !== null ? 'atv-riscado' : '' }}">{{ $R($l['valor']) }}</td>
+                                    <td class="text-end">
+                                        @if($aberto)
+                                            <input type="text" inputmode="decimal" name="negociado[{{ $l['chave'] }}]" form="form-negociar" value="{{ $campoNegociado($l) }}"
+                                                   class="form-control form-control-sm text-end atv-negociado" placeholder="tabela" aria-label="Valor negociado de {{ $l['o_que'] }}" autocomplete="off">
+                                        @elseif($l['negociado'] !== null)
+                                            <span class="atv-valor">{{ $R($l['negociado']) }}</span>
+                                        @else
+                                            <span class="atv-sub">—</span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforeach
-                            <tr class="atv-total"><td colspan="3">Total · {{ Cobranca::quantidade($chave, $r['quantidade']) }}</td><td></td><td class="atv-valor">{{ $R($r['valor']) }}</td></tr>
+                            <tr class="atv-total"><td colspan="3">Total · {{ Cobranca::quantidade($chave, $r['quantidade']) }}</td><td></td><td class="atv-valor">{{ $R($r['valor']) }}</td><td class="atv-valor">{{ $R($r['cobrado']) }}</td></tr>
                         </tbody>
                     </table>
                 </div>
