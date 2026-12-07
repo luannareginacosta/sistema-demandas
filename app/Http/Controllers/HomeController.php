@@ -88,10 +88,10 @@ class HomeController extends Controller
         // Pendentes há mais tempo (para a tabela da tela inicial)
         $pendentesAntigas = $isCitizen ? collect() : (clone $base)
             ->where('status', 'pendente')
-            ->with(['solicitante:id,nome', 'secretaria:id,nome,sigla'])
-            ->orderBy('created_at')
+            ->with(['solicitante:id,nome', 'secretaria:id,nome,sigla', 'setor:id,nome,secretaria_id', 'setor.secretaria:id,nome,sigla'])
+            ->orderByRaw('COALESCE(data_inicio, created_at) asc')
             ->limit(5)
-            ->get(['id', 'protocolo', 'titulo', 'solicitante_id', 'secretaria_id', 'created_at']);
+            ->get(['id', 'protocolo', 'titulo', 'solicitante_id', 'secretaria_id', 'setor_id', 'data_inicio', 'created_at']);
 
         $dashboard = [
             'pendentesAntigas' => $pendentesAntigas,

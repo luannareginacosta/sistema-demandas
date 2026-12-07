@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
@@ -22,119 +23,146 @@ class DashboardController extends Controller
         return $q;
     }
 
-    /** Página principal do dashboard (cards, tabelas). */
+    /** Página principal do dashboard (indicadores do período). */
     public function index(Request $request)
     {
         $db  = $this->conn();
-        $ini = $request->input('ini');
-        $fim = $request->input('fim');
+        $ini = $this->dataValida($request->input('ini'));
+        $fim = $this->dataValida($request->input('fim'));
 
-        // ===== Cards (contagens por status) =====
+        $aberto = "d.status IN ('pendente','standby','encaminhado','iniciada')";
+        $tempo  = "CASE WHEN d.status='concluido' AND d.data_inicio IS NOT NULL AND d.data_fim IS NOT NULL
+                        THEN DATEDIFF(d.data_fim, d.data_inicio) + 1 END";
+
+        // ===== Totais por status =====
         $row = $this->applyPeriodFilter(
-            $db->table('demandas as d')
-               ->selectRaw("
-                    COUNT(*) as total,
-                    SUM(CASE WHEN d.status='concluido'   THEN 1 ELSE 0 END) as concluidas,
-                    SUM(CASE WHEN d.status='pendente'    THEN 1 ELSE 0 END) as pendentes,
-                    SUM(CASE WHEN d.status='encaminhado' THEN 1 ELSE 0 END) as encaminhados,
-                    SUM(CASE WHEN d.status='standby'     THEN 1 ELSE 0 END) as standbys,
-                    SUM(CASE WHEN d.status IN ('pendente','encaminhado','standby') THEN 1 ELSE 0 END) as abertas,
-                    AVG(CASE
-                        WHEN d.status='concluido' AND d.data_inicio IS NOT NULL AND d.data_fim IS NOT NULL
-                        THEN DATEDIFF(d.data_fim, d.data_inicio) + 1
-                    END) as tmedio
-               "),
+            $db->table('demandas as d')->selectRaw("
+                COUNT(*) as total,
+                SUM(d.status='pendente')    as pendentes,
+                SUM(d.status='standby')     as standbys,
+                SUM(d.status='encaminhado') as encaminhados,
+                SUM(d.status='iniciada')    as iniciadas,
+                SUM(d.status='concluido')   as concluidas,
+                SUM($aberto)                as abertas,
+                AVG($tempo)                 as tmedio
+            "),
             $ini, $fim
-        )->first() ?? (object)[];
+        )->first() ?? (object) [];
 
-        // Ticket médio percentual = concluidas / total * 100
-        $ticketPercent = ($row->total ?? 0) > 0
-            ? round(((int)$row->concluidas / (int)$row->total) * 100, 2)
-            : 0;
-
-        // Exporta chaves em singular e plural (retrocompatibilidade)
+        $total = (int) ($row->total ?? 0);
         $cards = [
-            'total'         => (int)($row->total        ?? 0),
-
-            'pendentes'     => (int)($row->pendentes    ?? 0),
-            'pendente'      => (int)($row->pendentes    ?? 0),
-
-            'encaminhados'  => (int)($row->encaminhados ?? 0),
-            'encaminhado'   => (int)($row->encaminhados ?? 0),
-
-            'standbys'      => (int)($row->standbys     ?? 0),
-            'standby'       => (int)($row->standbys     ?? 0),
-
-            'concluidas'    => (int)($row->concluidas   ?? 0),
-            'concluido'     => (int)($row->concluidas   ?? 0),
-
-            'abertas'       => (int)($row->abertas      ?? 0),
-
-            'ticket_medio'  => $ticketPercent,
-            'tmedio_dias'   => isset($row->tmedio) && $row->tmedio !== null ? round($row->tmedio, 2) : null,
+            'total'        => $total,
+            'pendentes'    => (int) ($row->pendentes ?? 0),
+            'standbys'     => (int) ($row->standbys ?? 0),
+            'encaminhados' => (int) ($row->encaminhados ?? 0),
+            'iniciadas'    => (int) ($row->iniciadas ?? 0),
+            'concluidas'   => (int) ($row->concluidas ?? 0),
+            'abertas'      => (int) ($row->abertas ?? 0),
+            'pct_concl'    => $total ? round(($row->concluidas / $total) * 100, 1) : 0,
+            'tmedio_dias'  => isset($row->tmedio) ? round($row->tmedio, 1) : null,
         ];
 
-        // ===== Série mensal (últimos 12 meses do período) =====
-        $demandasMes = $this->applyPeriodFilter(
+        // ===== Por mês (até 12 meses, terminando no fim do filtro ou neste mês) =====
+        $fimSerie = ($fim ? Carbon::parse($fim) : now())->endOfMonth();
+        $iniSerie = $fimSerie->copy()->startOfMonth()->subMonths(11);
+        if ($ini && Carbon::parse($ini)->startOfMonth()->gt($iniSerie)) {
+            $iniSerie = Carbon::parse($ini)->startOfMonth();
+        }
+        $rawMes = $this->applyPeriodFilter(
             $db->table('demandas as d')
                ->selectRaw("
-                    DATE_FORMAT(d.data_inicio, '%Y-%m') as mes,
-                    COUNT(*) as total
-               ")
-               ->whereNotNull('d.data_inicio')
-               ->groupBy('mes')
-               ->orderBy('mes', 'asc')
-               ->limit(12),
-            $ini, $fim
-        )->get();
-
-        // ===== Agents (exemplo) =====
-        $agents = $this->applyPeriodFilter(
-            $db->table('demandas as d')
-               ->leftJoin('users as u', 'u.id', '=', 'd.responsavel_id')
-               ->selectRaw("
-                    COALESCE(u.id,0) as id,
-                    COALESCE(u.name,'Sem responsável') as nome,
+                    DATE_FORMAT(d.data_inicio, '%Y-%m') as ym,
                     COUNT(*) as total,
-                    SUM(CASE WHEN d.status='pendente'  THEN 1 ELSE 0 END) as open_tickets,
-                    SUM(CASE WHEN d.status='concluido' THEN 1 ELSE 0 END) as resolved,
-                    AVG(CASE
-                        WHEN d.status='concluido' AND d.data_inicio IS NOT NULL AND d.data_fim IS NOT NULL
-                        THEN DATEDIFF(d.data_fim, d.data_inicio) + 1
-                    END) as avg_resolution
+                    SUM(d.status='concluido') as concluido,
+                    SUM(d.status IN ('encaminhado','iniciada')) as andamento,
+                    SUM(d.status IN ('pendente','standby')) as pendente
                ")
-               ->groupBy('u.id','u.name')
-               ->orderByDesc('resolved')
-               ->limit(50),
+               ->whereBetween('d.data_inicio', [$iniSerie->toDateString(), $fimSerie->toDateString()])
+               ->groupBy('ym'),
             $ini, $fim
-        )->get()->map(function($r){
-            $r->avg_resolution = $r->avg_resolution ? round($r->avg_resolution, 2) : null;
-            return $r;
-        });
+        )->get()->keyBy('ym');
 
-        // ===== Ranking por Setor =====
-        $setores = $this->applyPeriodFilter(
+        $meses = [];
+        for ($m = $iniSerie->copy(); $m->lte($fimSerie); $m->addMonth()) {
+            $r = $rawMes[$m->format('Y-m')] ?? null;
+            $meses[] = [
+                'rotulo'    => $m->locale('pt_BR')->isoFormat('MMM'),
+                'ano'       => $m->format('Y'),
+                'total'     => (int) ($r->total ?? 0),
+                'concluido' => (int) ($r->concluido ?? 0),
+                'andamento' => (int) ($r->andamento ?? 0),
+                'pendente'  => (int) ($r->pendente ?? 0),
+            ];
+        }
+
+        // ===== Por secretaria (da demanda ou do setor dela) =====
+        $secretarias = $this->applyPeriodFilter(
             $db->table('demandas as d')
-               ->leftJoin('setores as s','s.id','=','d.setor_id')
+               ->leftJoin('setores as s', 's.id', '=', 'd.setor_id')
+               ->leftJoin('secretarias as sec', function ($j) {
+                   $j->on('sec.id', '=', DB::raw('COALESCE(d.secretaria_id, s.secretaria_id)'));
+               })
                ->selectRaw("
-                    COALESCE(s.id,0) as id,
-                    COALESCE(s.nome,'Sem setor') as setor,
+                    COALESCE(sec.sigla, sec.nome, 'Sem secretaria') as nome,
                     COUNT(*) as total,
-                    SUM(CASE WHEN d.status='concluido' THEN 1 ELSE 0 END) as concluidas
+                    SUM(d.status='concluido') as concluidas,
+                    SUM($aberto) as abertas
                ")
-               ->groupBy('s.id','s.nome')
+               ->groupBy('sec.id', 'sec.sigla', 'sec.nome')
                ->orderByDesc('total')
                ->limit(10),
             $ini, $fim
         )->get();
 
+        // ===== Por setor =====
+        $setores = $this->applyPeriodFilter(
+            $db->table('demandas as d')
+               ->leftJoin('setores as s', 's.id', '=', 'd.setor_id')
+               ->selectRaw("
+                    COALESCE(s.nome, 'Sem setor') as nome,
+                    COUNT(*) as total,
+                    SUM(d.status='concluido') as concluidas,
+                    SUM($aberto) as abertas
+               ")
+               ->groupBy('s.id', 's.nome')
+               ->orderByDesc('total')
+               ->limit(10),
+            $ini, $fim
+        )->get();
+
+        // ===== Responsáveis =====
+        $responsaveis = $this->applyPeriodFilter(
+            $db->table('demandas as d')
+               ->leftJoin('users as u', 'u.id', '=', 'd.responsavel_id')
+               ->selectRaw("
+                    COALESCE(u.name, 'Sem responsável') as nome,
+                    (u.id IS NULL) as sem,
+                    COUNT(*) as total,
+                    SUM($aberto) as abertas,
+                    SUM(d.status='concluido') as concluidas,
+                    AVG($tempo) as tmedio
+               ")
+               ->groupBy('u.id', 'u.name')
+               ->orderByDesc('total')
+               ->limit(12),
+            $ini, $fim
+        )->get();
+
         return view('dashboard.index', [
-            'filtros'          => ['ini' => $ini, 'fim' => $fim],
-            'cards'            => $cards,
-            'demandasMes'      => $demandasMes,
-            'agents'           => $agents,
-            'setores'          => $setores,
+            'filtros'      => ['ini' => $ini, 'fim' => $fim],
+            'cards'        => $cards,
+            'meses'        => $meses,
+            'secretarias'  => $secretarias,
+            'setores'      => $setores,
+            'responsaveis' => $responsaveis,
         ]);
+    }
+
+    /** Aceita só datas AAAA-MM-DD válidas. */
+    protected function dataValida($v)
+    {
+        if (!$v || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) return null;
+        try { return Carbon::createFromFormat('Y-m-d', $v)->toDateString(); } catch (\Throwable $e) { return null; }
     }
 
     /** Endpoint JSON para os gráficos do dashboard. */
