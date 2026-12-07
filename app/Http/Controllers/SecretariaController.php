@@ -55,16 +55,20 @@ class SecretariaController extends Controller
     /**
      * Exibe o formulário de edição
      */
-    public function edit(Secretaria $secretaria)
+    public function edit(Secretaria $secretarium)
     {
+        $secretaria = $secretarium;
+
         return view('secretaria.create', compact('secretaria')); // usa o mesmo form
     }
 
     /**
      * Atualiza uma secretaria existente
      */
-    public function update(Request $request, Secretaria $secretaria)
+    public function update(Request $request, Secretaria $secretarium)
     {
+        $secretaria = $secretarium;
+
         $data = $request->validate([
             'nome'  => ['required', 'string', 'max:150'],
             'sigla' => ['nullable', 'string', 'max:20'],
@@ -80,8 +84,9 @@ class SecretariaController extends Controller
     /**
      * Remove uma secretaria
      */
-   public function destroy(Secretaria $secretaria)
+   public function destroy(Secretaria $secretarium)
 {
+    $secretaria = $secretarium;
     $user = auth()->user();
 
     // Verifica se o usuário logado é administrador

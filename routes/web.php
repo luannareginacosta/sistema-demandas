@@ -104,7 +104,7 @@ Route::post('demanda/{demanda}/concluir',    [DemandaController::class, 'conclui
 Route::get('ajax/responsaveis-by-setor', [DemandaController::class, 'responsaveisBySetor'])->name('ajax.responsaveis.bySetor');
 
 Route::get('/demandas/{demanda}/os', [DemandaController::class, 'imprimirOS'])
-    ->name('demanda.os');
+    ->name('demanda.imprimir-os');
 Route::prefix('categoria')->name('categoria.')->group(function () {
     Route::get('/',             [CategoriaController::class, 'index'])->name('index');
     Route::get('/create',       [CategoriaController::class, 'create'])->name('create');

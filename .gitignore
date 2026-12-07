@@ -24,3 +24,8 @@ Homestead.yaml
 Thumbs.db
 /vendor.zip
 /database.sqlite
+._*
+.env.*
+!.env.example
+*.antes-redesign
+error_log

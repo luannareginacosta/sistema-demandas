@@ -1,0 +1,28 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+         Schema::create('convenio_numeracoes', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('convenio_id')->constrained('convenios')->cascadeOnDelete();
+            $table->string('numero', 80);
+            $table->string('descricao', 150)->nullable();
+            $table->timestamps();
+
+            $table->unique(['convenio_id', 'numero']); // evita repetidos no mesmo convênio
+        });
+    }
+
+    public function down(): void {
+        Schema::dropIfExists('convenio_numeracoes');
+    }
+};
