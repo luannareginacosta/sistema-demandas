@@ -85,7 +85,16 @@ class HomeController extends Controller
             $cursor->addMonth();
         }
 
+        // Pendentes há mais tempo (para a tabela da tela inicial)
+        $pendentesAntigas = $isCitizen ? collect() : (clone $base)
+            ->where('status', 'pendente')
+            ->with(['solicitante:id,nome', 'secretaria:id,nome,sigla'])
+            ->orderBy('created_at')
+            ->limit(5)
+            ->get(['id', 'protocolo', 'titulo', 'solicitante_id', 'secretaria_id', 'created_at']);
+
         $dashboard = [
+            'pendentesAntigas' => $pendentesAntigas,
             'kpi' => [
                 'totais'         => $totaisPorStatus,
                 'abertasTotal'   => $totalAbertas,

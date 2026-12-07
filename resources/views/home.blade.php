@@ -1,313 +1,233 @@
-{{-- resources/views/home.blade.php --}}
+{{-- resources/views/home.blade.php — tela inicial (redesenho dez/2026) --}}
 @extends('layouts.template')
 
 @section('content')
 @php
     use Illuminate\Support\Str;
-    use App\Models\Demanda;
 
     $isCitizen = $dashboard['isCitizen'] ?? false;
-
     $fmtInt  = fn($v) => number_format((int)($v ?? 0), 0, ',', '.');
+    $fmtDec  = fn($v) => number_format((float)($v ?? 0), 1, ',', '.');
 
     $kpi     = $dashboard['kpi']    ?? [];
     $series  = $dashboard['series'] ?? [];
+    $totais  = $kpi['totais'] ?? [];
 
-    $totalAbertas     = $kpi['abertasTotal']   ?? 0;
-    $totalPendentes   = $kpi['pendentesTotal'] ?? 0;
-    $operadoresAtivos = $kpi['operadores']     ?? 0;
+    $totalAbertas     = (int) ($kpi['abertasTotal']   ?? 0);
+    $totalPendentes   = (int) ($kpi['pendentesTotal'] ?? 0);
+    $operadoresAtivos = (int) ($kpi['operadores']     ?? 0);
+    $medias           = $kpi['medias'] ?? [];
 
-    $totais   = $kpi['totais'] ?? [];
-    $statusesOrdem = Demanda::$statuses ?? ['pendente','standby','encaminhado','iniciada','concluido'];
-    $statusLabels  = [];
-    $statusSeries  = [];
-    foreach ($statusesOrdem as $st) {
-        $statusLabels[] = Str::ucfirst($st);
-        $statusSeries[] = (int) ($totais[$st] ?? 0);
+    // Cartões de status
+    $cards = [
+        ['st' => 'pendente',    'titulo' => 'Pendentes',    'texto' => 'Aguardando início ou ação', 'icone' => 'ri-hourglass-2-line',   'cor' => 'laranja'],
+        ['st' => 'encaminhado', 'titulo' => 'Encaminhadas', 'texto' => 'Com responsável definido',  'icone' => 'ri-share-forward-line', 'cor' => 'azul'],
+        ['st' => 'iniciada',    'titulo' => 'Iniciadas',    'texto' => 'Em andamento',              'icone' => 'ri-play-circle-line',   'cor' => 'roxo'],
+        ['st' => 'concluido',   'titulo' => 'Concluídas',   'texto' => 'Fechadas no período geral', 'icone' => 'ri-check-line',         'cor' => 'verde'],
+    ];
+
+    // Onde estão as abertas
+    $partes = [
+        ['st' => 'pendente',    'nome' => 'Pendentes',    'cor' => '#ea580c'],
+        ['st' => 'standby',     'nome' => 'Em espera',    'cor' => '#a16207'],
+        ['st' => 'encaminhado', 'nome' => 'Encaminhadas', 'cor' => '#2563eb'],
+        ['st' => 'iniciada',    'nome' => 'Iniciadas',    'cor' => '#7c3aed'],
+    ];
+    $somaAbertas = 0;
+    foreach ($partes as $i => $p) {
+        $partes[$i]['n'] = (int) ($totais[$p['st']] ?? 0);
+        $somaAbertas += $partes[$i]['n'];
     }
+    $partes = array_values(array_filter($partes, fn($p) => $p['n'] > 0 || in_array($p['st'], ['pendente','encaminhado','iniciada'])));
+    $pct = fn($n) => $somaAbertas ? round($n * 100 / $somaAbertas, 1) : 0;
+    $pctPend = $pct((int) ($totais['pendente'] ?? 0));
 
+    // Barras por mês (desenhadas no servidor, sem depender de JS)
     $labMes = $series['meses12']['labels']  ?? [];
     $crMes  = $series['meses12']['criadas'] ?? [];
+    $maxMes = max(array_merge([1], $crMes));
 
-    $userName  = Str::before(auth()->user()->name ?? 'Usuária', ' ');
-    $heroTitle = $isCitizen ? 'PORTAL DO CIDADÃO' : 'Sistema de Gestão de Demandas';
+    $pendentesAntigas = $dashboard['pendentesAntigas'] ?? collect();
+
+    $userName = Str::before(auth()->user()->name ?? 'Usuária', ' ');
+    $hojeTxt  = Str::ucfirst(now()->locale('pt_BR')->isoFormat('dddd, D [de] MMMM'));
+    $urlLista = fn($st = null) => route('demanda.index', $st ? ['f_status' => $st] : []);
 @endphp
 
-<div class="main-content-container overflow-hidden">
-  <div class="row">
-    <!-- Hero -->
-    <div class="col-xxl-6 col-xxxxxl-12">
-      <div class="card rounded-10 border-0 mb-4"
-           style="background: linear-gradient(100deg, #0F3D25 0%, #155D34 20%, #1B813F 100%);
-                  padding:35px 45px; box-shadow:0 8px 28px rgba(11,61,11,0.45);">
-        <div class="row align-items-center">
-          <div class="col-sm-7">
-            <h2 class="fs-26 fw-normal text-white mb-2">{{ $heroTitle }}</h2>
-            <h2 class="fs-26 fw-normal text-white mb-2">
-              Olá, <span class="fw-900">{{ $userName }}</span>
-            </h2>
-            <p class="fs-16" style="color:#A5D6A7; margin-bottom:22px;">
-              Em aberto: <strong>{{ $fmtInt($totalAbertas) }}</strong> &nbsp;•&nbsp;
-              Pendentes: <strong>{{ $fmtInt($totalPendentes) }}</strong>
-              @unless($isCitizen)
-                &nbsp;•&nbsp; Operadores em ativa: <strong>{{ $fmtInt($operadoresAtivos) }}</strong>
-              @endunless
-            </p>
+<div class="sgd-dash">
 
-            {{-- Cartões de médias: visíveis somente para servidor --}}
-            @unless($isCitizen)
-              <div class="d-flex flex-wrap gap-3">
-                <div class="d-flex rounded-1" style="padding:9px 12px; background:rgba(255,255,255,.1);">
-                  <div class="flex-shrink-0">
-                    <i class="ri-calendar-line fs-18 text-center rounded-circle d-inline-block"
-                       style="background:#A5D6A7; color:#0B3D0B; width:36px; height:36px; line-height:36px;"></i>
-                  </div>
-                  <div class="flex-grow-1 ms-10">
-                    <span class="fs-15" style="color:#C8E6C9;">Média/mês</span>
-                    <h2 class="fs-16 mb-0 lh-1 text-white">
-                      {{ number_format((float)($kpi['medias']['mes'] ?? 0), 1, ',', '.') }}
-                    </h2>
-                  </div>
-                </div>
-
-                <div class="d-flex rounded-1" style="padding:9px 12px; background:rgba(255,255,255,.1);">
-                  <div class="flex-shrink-0">
-                    <i class="ri-time-line fs-18 text-center rounded-circle d-inline-block"
-                       style="background:#A5D6A7; color:#0B3D0B; width:36px; height:36px; line-height:36px;"></i>
-                  </div>
-                  <div class="flex-grow-1 ms-10">
-                    <span class="fs-15" style="color:#C8E6C9;">Média/dia</span>
-                    <h2 class="fs-16 mb-0 lh-1 text-white">
-                      {{ number_format((float)($kpi['medias']['dia'] ?? 0), 1, ',', '.') }}
-                    </h2>
-                  </div>
-                </div>
-
-                <div class="d-flex rounded-1" style="padding:9px 12px; background:rgba(255,255,255,.1);">
-                  <div class="flex-shrink-0">
-                    <i class="ri-bar-chart-2-line fs-18 text-center rounded-circle d-inline-block"
-                       style="background:#A5D6A7; color:#0B3D0B; width:36px; height:36px; line-height:36px;"></i>
-                  </div>
-                  <div class="flex-grow-1 ms-10">
-                    <span class="fs-15" style="color:#C8E6C9;">Média/ano</span>
-                    <h2 class="fs-16 mb-0 lh-1 text-white">
-                      {{ number_format((float)($kpi['medias']['ano'] ?? 0), 1, ',', '.') }}
-                    </h2>
-                  </div>
-                </div>
-              </div>
-            @endunless
-          </div>
-
-          {{-- Botão verde --}}
-          <div class="col-sm-5 d-flex justify-content-center align-items-center mt-4 mt-sm-0">
-            <a href="{{ route('demanda.create') }}"
-               class="btn btn-success fw-semibold d-flex align-items-center justify-content-center shadow-lg"
-               style="font-size:18px;border-radius:14px;padding:16px 36px;
-                      background:linear-gradient(102deg,#14532D 0%,#166534 45%,#22C55E 100%);
-                      color:#fff;box-shadow:0 6px 18px rgba(34,197,94,0.35);transition:all .3s ease;">
-              <i class="ri-task-line me-2 fs-22"></i>
-              {{ $isCitizen ? 'Registrar minha demanda' : 'Comece a registrar' }}
-            </a>
-          </div>
-        </div>
-      </div>
+  {{-- Saudação + ações --}}
+  <section class="sgd-topo">
+    <div>
+      <p class="sgd-sub">{{ $isCitizen ? 'Portal do Cidadão' : 'Sistema de Gestão de Demandas' }} · {{ $hojeTxt }}</p>
+      <h1 class="sgd-ola">Olá, {{ $userName }}</h1>
+      @if($isCitizen)
+        <p class="sgd-resumo">Você tem <strong>{{ $fmtInt($totalAbertas) }}</strong> {{ $totalAbertas == 1 ? 'demanda em aberto' : 'demandas em aberto' }}.</p>
+      @elseif($totalPendentes > 0)
+        <p class="sgd-resumo"><strong class="sgd-alerta">{{ $fmtInt($totalPendentes) }} {{ $totalPendentes == 1 ? 'demanda aguarda' : 'demandas aguardam' }} início.</strong>
+          {{ $fmtInt($operadoresAtivos) }} {{ $operadoresAtivos == 1 ? 'operador está ativo' : 'operadores estão ativos' }} agora.</p>
+      @else
+        <p class="sgd-resumo">Nenhuma demanda pendente. {{ $fmtInt($operadoresAtivos) }} operadores ativos.</p>
+      @endif
     </div>
-
-    <!-- Visão rápida (mantida para ambos) -->
-    <div class="col-xxl-6 col-xxxxxl-12">
-      <div class="card bg-white p-40 rounded-10 border-0 mb-4 position-relative z-1 quick-view-bg" style="padding-top:29px;">
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-20">
-          <h3 class="text-white fs-26">{{ $isCitizen ? 'Minhas demandas — visão rápida' : 'Visão Rápida' }}</h3>
-        </div>
-
-        <div class="card bg-white rounded-10 border-0" style="box-shadow:0 4px 54px 0 rgba(215,231,223,.4);">
-          <div class="row g-0">
-            <div class="col-sm-6 border-bottom border-border-color-90">
-              <div class="card bg-white p-40 rounded-10 border border-white mb-0 position-relative z-1 h-100">
-                <div class="d-flex">
-                  <div class="flex-grow-1">
-                    <h3 class="mb-10 lh-1 fs-14 text-body fw-medium">Pendentes</h3>
-                    <h2 class="fs-26 fw-bold mb-10 lh-1">{{ $fmtInt($totais['pendente'] ?? 0) }}</h2>
-                    <p class="mb-0 fs-14">Aguardando início/ação</p>
-                  </div>
-                  <div class="flex-shrink-0 ms-3 position-relative" style="width:64px;">
-                    <div class="w-100 position-absolute top-50 translate-middle-y">
-                      <i class="ri-hourglass-2-line d-flex justify-content-center align-items-center bg-warning-60 bg-opacity-10 fs-36 text-warning-60 rounded-1" style="width:70px;height:70px;"></i>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="col-sm-6 border-bottom border-start border-border-color-90">
-              <div class="card bg-white p-40 rounded-10 border border-white mb-0 position-relative z-1 h-100">
-                <div class="d-flex">
-                  <div class="flex-grow-1">
-                    <h3 class="mb-10 lh-1 fs-14 text-body fw-medium">Encaminhadas</h3>
-                    <h2 class="fs-26 fw-bold mb-10 lh-1">{{ $fmtInt($totais['encaminhado'] ?? 0) }}</h2>
-                    <p class="mb-0 fs-14">Com responsável</p>
-                  </div>
-                  <div class="flex-shrink-0 ms-3 position-relative" style="width:64px;">
-                    <div class="w-100 position-absolute top-50 translate-middle-y">
-                      <i class="ri-share-forward-line d-flex justify-content-center align-items-center bg-info-50 bg-opacity-10 fs-36 text-info-50 rounded-1" style="width:70px;height:70px;"></i>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="col-sm-6">
-              <div class="card bg-white p-40 rounded-10 border border-white mb-0 position-relative z-1 h-100">
-                <div class="d-flex">
-                  <div class="flex-grow-1">
-                    <h3 class="mb-10 lh-1 fs-14 text-body fw-medium">Iniciadas</h3>
-                    <h2 class="fs-26 fw-bold mb-10 lh-1">{{ $fmtInt($totais['iniciada'] ?? 0) }}</h2>
-                    <p class="mb-0 fs-14">Em andamento</p>
-                  </div>
-                  <div class="flex-shrink-0 ms-3 position-relative" style="width:64px;">
-                    <div class="w-100 position-absolute top-50 translate-middle-y">
-                      <i class="ri-play-circle-line d-flex justify-content-center align-items-center bg-primary-50 bg-opacity-10 fs-36 text-primary-50 rounded-1" style="width:70px;height:70px;"></i>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="col-sm-6 border-start border-border-color-90">
-              <div class="card bg-white p-40 rounded-10 border border-white mb-0 position-relative z-1 h-100">
-                <div class="d-flex">
-                  <div class="flex-grow-1">
-                    <h3 class="mb-10 lh-1 fs-14 text-body fw-medium">Concluídas</h3>
-                    <h2 class="fs-26 fw-bold mb-10 lh-1">{{ $fmtInt($totais['concluido'] ?? 0) }}</h2>
-                    <p class="mb-0 fs-14">Fechadas no período geral</p>
-                  </div>
-                  <div class="flex-shrink-0 ms-3 position-relative" style="width:64px;">
-                    <div class="w-100 position-absolute top-50 translate-middle-y">
-                      <i class="ri-check-line d-flex justify-content-center align-items-center bg-success-90 bg-opacity-10 fs-36 text-success-90 rounded-1" style="width:70px;height:70px;"></i>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-          </div><!-- /row g-0 -->
-        </div><!-- /card -->
-      </div>
+    <div class="sgd-acoes">
+      @unless($isCitizen)
+        <a href="{{ $urlLista('pendente') }}" class="sgd-btn sgd-btn-sec">Ver pendentes</a>
+      @endunless
+      <a href="{{ route('demanda.create') }}" class="sgd-btn sgd-btn-pri">
+        <i class="ri-add-line"></i> {{ $isCitizen ? 'Registrar minha demanda' : 'Nova demanda' }}
+      </a>
     </div>
-  </div>
+  </section>
 
-  {{-- Se for servidor, mostra gráficos; se for cidadão, esconde tudo isso --}}
+  {{-- Cartões de status --}}
+  <section class="sgd-cards">
+    @foreach($cards as $c)
+      @php $n = (int) ($totais[$c['st']] ?? 0); $destaque = $c['st'] === 'pendente' && $n > 0 && !$isCitizen; @endphp
+      <div class="sgd-card {{ $destaque ? 'sgd-card-destaque' : '' }}">
+        <div class="sgd-card-cab">
+          <span class="sgd-card-tit">{{ $c['titulo'] }}</span>
+          <span class="sgd-ico sgd-ico-{{ $c['cor'] }}"><i class="{{ $c['icone'] }}"></i></span>
+        </div>
+        <span class="sgd-card-num">{{ $fmtInt($n) }}</span>
+        <span class="sgd-card-txt">{{ $c['texto'] }}</span>
+        <a href="{{ $urlLista($c['st']) }}" class="sgd-link {{ $destaque ? 'sgd-link-alerta' : '' }}">{{ $destaque ? 'Distribuir agora' : 'Ver lista' }} →</a>
+      </div>
+    @endforeach
+  </section>
+
   @unless($isCitizen)
-    <div class="row">
-      <div class="col-xxl-6">
-        <div class="card bg-white p-20 rounded-10 border border-white mb-4">
-          <h5 class="mb-3">Demandas criadas por mês</h5>
-          <div id="chart_demanda_mes"></div>
+    {{-- Médias --}}
+    <section class="sgd-faixa">
+      <div><span>Em aberto</span><strong>{{ $fmtInt($totalAbertas) }}</strong></div>
+      <div><span>Média por dia</span><strong>{{ $fmtDec($medias['dia'] ?? 0) }}</strong></div>
+      <div><span>Média por mês</span><strong>{{ $fmtDec($medias['mes'] ?? 0) }}</strong></div>
+      <div><span>Média por ano</span><strong>{{ $fmtDec($medias['ano'] ?? 0) }}</strong></div>
+      <div><span>Operadores ativos</span><strong>{{ $fmtInt($operadoresAtivos) }}</strong></div>
+    </section>
+
+    <section class="sgd-linha">
+      {{-- Criadas por mês --}}
+      <div class="sgd-box sgd-box-largo">
+        <div class="sgd-box-cab"><h2>Demandas criadas por mês</h2><span>Últimos 12 meses</span></div>
+        <div class="sgd-barras">
+          @foreach($crMes as $i => $v)
+            <div class="sgd-barra" title="{{ $labMes[$i] ?? '' }}: {{ $fmtInt($v) }}">
+              <span class="sgd-barra-val">{{ $v ? $fmtInt($v) : '' }}</span>
+              <div class="sgd-barra-col" style="height: {{ max(2, round($v / $maxMes * 170)) }}px"></div>
+              <span class="sgd-barra-mes">{{ Str::before($labMes[$i] ?? '', '/') }}</span>
+            </div>
+          @endforeach
         </div>
       </div>
-      <div class="col-xxl-6">
-        <div class="card bg-white p-20 rounded-10 border border-white mb-4">
-          <h5 class="mb-3">Distribuição por status</h5>
-          <div id="status_pie_wrap">
-            <div id="status_donut_chart"></div>
-          </div>
-          <div id="status_empty" class="text-center text-secondary d-none py-4">Sem dados para exibir.</div>
+
+      {{-- Onde estão as abertas --}}
+      <div class="sgd-box">
+        <div class="sgd-box-cab"><h2>Onde estão as {{ $fmtInt($somaAbertas) }} em aberto</h2></div>
+        <div class="sgd-pilha">
+          @foreach($partes as $p)
+            @if($p['n'] > 0)<div style="width: {{ $pct($p['n']) }}%; background: {{ $p['cor'] }}"></div>@endif
+          @endforeach
         </div>
-      </div>
-      <div class="col-xxl-6">
-        <div class="card bg-white p-20 rounded-10 border border-white mb-4">
-          <h6 class="mb-2">Série (mini)</h6>
-          <div id="mini_spark_1"></div>
+        <div class="sgd-legenda">
+          @foreach($partes as $p)
+            <a href="{{ $urlLista($p['st'] === 'iniciada' ? null : $p['st']) }}">
+              <span class="sgd-quad" style="background: {{ $p['cor'] }}"></span>
+              <span class="sgd-leg-nome">{{ $p['nome'] }}</span>
+              <strong>{{ $fmtInt($p['n']) }}</strong>
+              <span class="sgd-leg-pct">{{ number_format($pct($p['n']), 1, ',', '.') }}%</span>
+            </a>
+          @endforeach
         </div>
+        @if($pctPend >= 50)
+          <p class="sgd-aviso">{{ number_format($pctPend, 0, ',', '.') }}% das demandas em aberto ainda não foram distribuídas.</p>
+        @endif
       </div>
-      <div class="col-xxl-6">
-        <div class="card bg-white p-20 rounded-10 border border-white mb-4">
-          <h6 class="mb-2">Série (mini)</h6>
-          <div id="mini_spark_2"></div>
+    </section>
+
+    {{-- Pendentes há mais tempo --}}
+    <section class="sgd-box">
+      <div class="sgd-box-cab"><h2>Pendentes há mais tempo</h2>
+        @if($totalPendentes > 0)<a href="{{ $urlLista('pendente') }}" class="sgd-link">Ver todas as {{ $fmtInt($totalPendentes) }} →</a>@endif
+      </div>
+      @if($pendentesAntigas->isEmpty())
+        <p class="sgd-vazio">Nenhuma demanda pendente.</p>
+      @else
+        <div class="table-responsive">
+          <table class="sgd-tabela">
+            <thead><tr><th>Protocolo</th><th>Demanda</th><th>Solicitante</th><th>Secretaria</th><th>Aberta há</th><th></th></tr></thead>
+            <tbody>
+              @foreach($pendentesAntigas as $d)
+                @php $dias = (int) $d->created_at?->diffInDays(now()); @endphp
+                <tr>
+                  <td class="sgd-forte">{{ $d->protocolo ?: '#'.$d->id }}</td>
+                  <td>{{ Str::limit($d->titulo, 50) }}</td>
+                  <td>{{ $d->solicitante->nome ?? '—' }}</td>
+                  <td>{{ $d->secretaria->sigla ?? $d->secretaria->nome ?? '—' }}</td>
+                  <td class="sgd-dias">{{ $dias }} {{ $dias == 1 ? 'dia' : 'dias' }}</td>
+                  <td class="text-end"><a href="{{ route('demanda.show', $d) }}" class="sgd-link">Abrir</a></td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
         </div>
-      </div>
-    </div>
+      @endif
+    </section>
   @endunless
 </div>
 @endsection
 
 @push('styles')
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@300;400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/simplebar@latest/dist/simplebar.min.css"/>
-  <style>
-    .rounded-10 { border-radius: .8rem; }
-    .ms-10 { margin-left: 10px; }
-    .quick-view-bg { background: linear-gradient(94deg,#36c2a3 0%,#3ec28f 50%, #31b17e 100%); }
-  </style>
-@endpush
-
-{{-- Scripts só quando NÃO é cidadão --}}
-@push('scripts')
-  @if (!($dashboard['isCitizen'] ?? false))
-    <script src="https://unpkg.com/simplebar@latest/dist/simplebar.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <script>
-      const labMes = @json($labMes);
-      const crMes  = @json($crMes);
-      const statusLabels = @json($statusLabels);
-      const statusSeries = @json($statusSeries);
-
-      function mountChart(el, opts){
-        const node = document.querySelector(el);
-        if(!node) return null;
-        const chart = new ApexCharts(node, opts);
-        chart.render();
-        return chart;
-      }
-
-      mountChart('#chart_demanda_mes',{
-        chart:{ type:'bar', height:300, toolbar:{show:false}},
-        series:[{ name:'Criadas', data:crMes }],
-        xaxis:{ categories:labMes },
-        dataLabels:{ enabled:false },
-        stroke:{ width:2 }
-      });
-
-      (function(){
-        const soma = (statusSeries || []).reduce((a,b)=>a+(+b||0),0);
-        const wrap = document.getElementById('status_pie_wrap');
-        const empty= document.getElementById('status_empty');
-
-        if(!soma){
-          wrap.classList.add('d-none');
-          empty.classList.remove('d-none');
-          return;
-        }
-
-        mountChart('#status_donut_chart',{
-          chart:{ type:'donut', height:320 },
-          labels: statusLabels,
-          series: statusSeries,
-          dataLabels:{ enabled:false },
-          legend:{ position:'bottom' }
-        });
-      })();
-
-      mountChart('#mini_spark_1',{
-        chart:{ type:'area', height:90, sparkline:{enabled:true}},
-        series:[{ name:'Abertas', data:crMes.slice(-6) }],
-        stroke:{ width:2, curve:'smooth' },
-        fill:{ opacity:.25 },
-        colors:['#5040F4'],
-        tooltip:{ enabled:true },
-        xaxis:{ categories:labMes.slice(-6) }
-      });
-
-      mountChart('#mini_spark_2',{
-        chart:{ type:'line', height:90, sparkline:{enabled:true}},
-        series:[{ name:'Ativos', data:crMes.slice(-6) }],
-        stroke:{ width:2, curve:'smooth' },
-        colors:['#22c55e'],
-        tooltip:{ enabled:true },
-        xaxis:{ categories:labMes.slice(-6) }
-      });
-    </script>
-  @endif
+<style>
+  .sgd-dash{display:flex;flex-direction:column;gap:20px;color:#1c2b22;margin-bottom:24px}
+  .sgd-dash a{text-decoration:none}
+  .sgd-topo{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
+  .sgd-sub{margin:0 0 4px;font-size:14px;color:#5b6b62}
+  .sgd-ola{margin:0;font-size:30px;font-weight:600;color:#10291b}
+  .sgd-resumo{margin:6px 0 0;font-size:15px;color:#334139}
+  .sgd-alerta{color:#9a3412}
+  .sgd-acoes{display:flex;gap:10px;flex-wrap:wrap}
+  .sgd-btn{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 18px;border-radius:10px;font-weight:600;font-size:15px}
+  .sgd-btn-pri{background:#15803d;color:#fff!important}.sgd-btn-pri:hover{background:#166534}
+  .sgd-btn-sec{background:#fff;color:#14532d!important;border:1px solid #cfd8d3}.sgd-btn-sec:hover{border-color:#15803d}
+  .sgd-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+  .sgd-card{background:#fff;border:1px solid #e3e8e5;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px}
+  .sgd-card-destaque{border-color:#f3c9a8}
+  .sgd-card-destaque .sgd-card-tit{color:#7c2d12}
+  .sgd-card-cab{display:flex;justify-content:space-between;align-items:center}
+  .sgd-card-tit{font-size:14px;font-weight:500;color:#334139}
+  .sgd-card-num{font-size:34px;font-weight:700;color:#10291b;line-height:1.1}
+  .sgd-card-txt{font-size:13px;color:#5b6b62}
+  .sgd-ico{width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:20px}
+  .sgd-ico-laranja{background:#fde7d7;color:#c2410c}.sgd-ico-azul{background:#e0eefc;color:#1d4ed8}
+  .sgd-ico-roxo{background:#ece9fe;color:#6d28d9}.sgd-ico-verde{background:#e3f4e8;color:#15803d}
+  .sgd-link{font-size:13px;font-weight:600;color:#15803d}.sgd-link:hover{color:#14532d}
+  .sgd-link-alerta{color:#c2410c}
+  .sgd-faixa{background:#14532d;color:#fff;border-radius:14px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}
+  .sgd-faixa div{display:flex;flex-direction:column;gap:2px}
+  .sgd-faixa span{font-size:13px;color:#c7e6d2}.sgd-faixa strong{font-size:24px;font-weight:700}
+  .sgd-linha{display:flex;flex-wrap:wrap;gap:16px}
+  .sgd-box{flex:1 1 300px;background:#fff;border:1px solid #e3e8e5;border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+  .sgd-box-largo{flex:2 1 460px}
+  .sgd-box-cab{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  .sgd-box-cab h2{margin:0;font-size:16px;font-weight:600;color:#1c2b22}
+  .sgd-box-cab span{font-size:13px;color:#5b6b62}
+  .sgd-barras{height:220px;display:flex;align-items:flex-end;gap:8px;border-bottom:1px solid #e3e8e5;padding-bottom:6px}
+  .sgd-barra{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+  .sgd-barra-col{width:100%;max-width:34px;background:#86c99c;border-radius:6px 6px 2px 2px}
+  .sgd-barra:hover .sgd-barra-col{background:#15803d}
+  .sgd-barra-val{font-size:11px;color:#334139}
+  .sgd-barra-mes{font-size:11px;color:#5b6b62;text-transform:lowercase}
+  .sgd-pilha{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#eef1ef}
+  .sgd-legenda{display:flex;flex-direction:column;gap:10px;font-size:14px}
+  .sgd-legenda a{display:flex;align-items:center;gap:8px;color:#1c2b22}
+  .sgd-quad{width:10px;height:10px;border-radius:3px}
+  .sgd-leg-nome{flex:1}.sgd-leg-pct{width:52px;text-align:right;color:#5b6b62}
+  .sgd-aviso{margin:0;font-size:13px;color:#7c2d12;background:#fff4ec;border-radius:10px;padding:10px 12px}
+  .sgd-tabela{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+  .sgd-tabela th{padding:8px;font-size:12px;font-weight:500;color:#5b6b62;text-align:left}
+  .sgd-tabela td{padding:10px 8px;border-top:1px solid #eef1ef}
+  .sgd-forte{font-weight:600}.sgd-dias{color:#9a3412}
+  .sgd-vazio{margin:0;color:#5b6b62;font-size:14px}
+</style>
 @endpush
